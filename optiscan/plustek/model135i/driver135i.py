@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -358,6 +359,17 @@ class Driver135i(Driver):
         part = out / "as-scanned"
         rest, seen = bytearray(), [0]
 
+        def shown(data: bytes) -> None:
+            """`lines`, for the picture on the screen only: whatever goes wrong there never ends a scan with the holder on its way."""
+            if seen[0] < 0:
+                return
+            try:
+                lines(data)
+            except Exception as e:
+                seen[0] = -1
+                rest.clear()
+                print(f"the live picture ends, the scan goes on: {type(e).__name__}: {e}", file=sys.stderr)
+
         def lines(data: bytes) -> None:
             """The whole lines there are by now, cut to the editor's width."""
             rest.extend(data)
@@ -374,13 +386,19 @@ class Driver135i(Driver):
                 on_data(piece)
 
         self._emit("scan", "begin", total=total * line)
-        r = self._vendors("scan", lambda steps: steps.scan(bothrows.DPI, cancelled=self._cancel.is_set, on_lines=lines), begun=False, folder=part)
+        try:
+            r = self._vendors("scan", lambda steps: steps.scan(bothrows.DPI, cancelled=self._cancel.is_set, on_lines=shown), begun=False, folder=part)
+        except BaseException:
+            atomic.remove(part / "pass.raw", missing_ok=True)  # part of a strip, gigabytes of it; the log stays
+            raise
         if r.get("cancelled"):
             stopped = Stopped("cancelled", cancelled=True, raw=part / "pass.raw", lines=r["lines"], of_lines=r["of_lines"], home=True)
             atomic.remove(part / "pass.raw", missing_ok=True)  # no part of a strip is opened
             if r.get("disk_full"):
                 raise stopped from DiskFull(r["cancelled"])
             raise stopped
+        if r["lines"] < total:
+            raise Refused(f"The scanner gave {r['lines']} of {r['of_lines']} lines: the scan is not whole. What came is in {part}")
         self._emit("scan", "develop")
         try:
             said = bothrows.join(part / "pass.raw", out / "pass.raw")

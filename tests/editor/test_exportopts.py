@@ -202,7 +202,8 @@ class Served(Bed):
 
     def test_a_size_that_cannot_be_is_refused_and_one_of_another_format_left_out(self):
         for bad in ({"resize": "acres", "resize_to": 5}, {"resize": "dpi"}, {"resize": "dpi", "resize_to": "nan"}, {"resize": "dpi", "resize_to": 9000},
-                    {"resize": "pixels", "resize_to": True}, {"resize": "print", "resize_to": 300, "paper": "b9"}):
+                    {"resize": "pixels", "resize_to": True}, {"resize": "print", "resize_to": 300, "paper": "b9"}, {"resize": ["dpi"], "resize_to": 2400}, {"resize": {"a": 1}},
+                    {"resize": "dpi", "resize_to": 10**400}, {"resize": "dpi", "resize_to": [2400]}, {"resize": "print", "resize_to": 300, "paper": ["a4"]}):
             with self.assertRaises(ValueError, msg=bad):
                 exports.export_options(bad)
             self.assertEqual(self.call("/api/export", {"frames": [1], **bad})[0], 400)

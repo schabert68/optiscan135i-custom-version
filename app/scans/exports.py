@@ -65,7 +65,7 @@ def export_options(source: dict) -> dict:
         raise ValueError("margin: a number from 0 to 20 (percent of the picture's shorter side)") from None
     optisave = source.get("optisave") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")
     resize, to, paper = source.get("resize") or None, source.get("resize_to"), source.get("paper") or "a4"
-    if resize is not None and resize not in RESIZES:
+    if resize is not None and (not isinstance(resize, str) or resize not in RESIZES):
         raise ValueError("resize: dpi, pixels or print")
     if resize and fmt in ("tiff", "tiff-prophoto", "jpeg"):
         low, high = RESIZES[resize]
@@ -73,9 +73,9 @@ def export_options(source: dict) -> dict:
             if isinstance(to, bool) or not low <= float(to) <= high:
                 raise ValueError
             to = round(float(to))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise ValueError(f"resize_to: a number from {low} to {high} for {resize}") from None
-        if resize == "print" and paper not in PAPERS:
+        if resize == "print" and (not isinstance(paper, str) or paper not in PAPERS):
             raise ValueError(f"paper: {', '.join(PAPERS)}")
         optisave = False  # the person's own size goes before the one OptiSave would choose
     else:

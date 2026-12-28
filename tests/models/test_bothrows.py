@@ -75,6 +75,25 @@ class Scan(unittest.TestCase):
             self.assertEqual((told[0], told[-1]), ("begin", "develop"))
 
     @third
+    def test_a_fault_of_the_live_picture_does_not_end_the_scan(self):
+        def broken(data):
+            raise RuntimeError("the page is gone")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch("sys.stderr"):
+            io = at_scan(THIRD["top"], 0)
+            io.image_data = picture(session.shape(models.OF135I, 7200))
+            _, d = self.made(LOADED, io, folder)
+            self.assertEqual(d.scan(Path(folder) / "s", ASKED, on_data=broken, average=False)["lines"], session.pass_lines(7200))
+
+    def test_a_scan_that_is_not_whole_is_not_taken_for_one(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("optiscan.plustek.model135i.of135i.Run.scan", return_value={"lines": 70000, "of_lines": 72441}):
+            _, d = self.made(LOADED, None, folder)
+            with self.assertRaises(driver.Refused) as refused:
+                d.scan(Path(folder) / "s", ASKED, average=False)
+            self.assertIn("70000 of 72441", str(refused.exception))
+            self.assertFalse((Path(folder) / "s/pass.raw").exists())
+
+    @third
     def test_a_stop_brings_the_holder_home_and_leaves_no_part(self):
         with tempfile.TemporaryDirectory() as folder:
             _, d = self.made(LOADED, None, folder)
