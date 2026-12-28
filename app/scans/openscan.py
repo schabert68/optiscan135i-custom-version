@@ -1223,6 +1223,8 @@ class Scan(Exports):
                 have = [n for i, n in enumerate(have, 1) if n == i]
             out["count"], out["turning"], out["turned"] = len(self.windows), self.turning, list(self.turned)
             out["dpi"], out["preview"] = self.dpi, self.only_preview
+            if self.wanted_dpi():
+                out["wanted_dpi"] = self.wanted_dpi()
             out["lines"], out["pixels"] = self.pass_lines(), self.width  # of the pass: what raw crops are asked in
             out.update(
                 strip={"exposure": self.exposure, "range": chain.RANGE, "purity": chain.PURITY,

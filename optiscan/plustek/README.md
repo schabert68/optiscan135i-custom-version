@@ -70,6 +70,7 @@ the [135i notes](../../docs/protocol/opticfilm-135i.md) and the
 |---|---|
 | `of135i.py` | The 135i's state from reads alone, its steps, their gate and log. Used by the command line, `driver135i.py` and the Scanner Tester. |
 | `driver135i.py` | The editor's driver for a 135i: the calls of `driver.py`, with a preview and frames scanned as on the 135. |
+| `bothrows.py` | A 135i's whole scan at 7200 made into the pass the editor reads: the two rows of the sensor brought together. |
 | `strip135i.py` | A whole round of preview and frames as one command, for the [Scanner Tester](../../tools/tester/README.md). |
 | `toggle.py` | The vendor's infrared scan: one pass that takes infrared and colour lines in turn. |
 

@@ -225,7 +225,9 @@ async function drawSized() {
   const n = shownFrame(), list = targets(), lines = [...$("ex-targets").querySelectorAll(".sized")];
   await Promise.all(lines.map(async (el, i) => {
     const t = list[i], asked = t && n ? new URLSearchParams({ format: t.format, ...sizing(t) }).toString() : "";
-    if (!asked.includes("resize")) { el.textContent = ""; return; }
+    const full = el.parentElement.querySelector(".resize option");  // a scan asked at 4500 is written at 4500 unless told otherwise
+    full.textContent = scan?.wanted ? `As scanned, ${scan.wanted} dpi` : SIZES[""];
+    if (!asked.includes("resize") && !(scan?.wanted && t && canResize(t) && !(isTiff(t) && t.optisave))) { el.textContent = ""; return; }
     const o = await fetch(`/api/frame/${n}/resized?${asked}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (n !== shownFrame() || !el.isConnected) return;
     const f = scan?.frames.find((x) => x.number === n), cm = (px, dpi) => (px / dpi * 2.54).toFixed(1), at = t.resize === "print" ? t.resizeTo : 300;
@@ -270,7 +272,7 @@ async function loadFrames() {
   if (!s?.ready) { scan = null; drawFrames(); return; }
   const fresh = !scan || scan.name !== s.name || scan.frames.length !== s.frames.length;
   const before = scan && JSON.stringify([scan.at, scan.frames]);
-  scan = { name: s.name, path: s.path, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
+  scan = { name: s.name, path: s.path, wanted: s.wanted_dpi, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
   if (fresh) ticked = new Set(s.frames.map((f) => f.number));
   if (fresh || before !== JSON.stringify([scan.at, scan.frames])) drawFrames();  // the same frames as they were: the row stays as it is
   schedulePreview(true);

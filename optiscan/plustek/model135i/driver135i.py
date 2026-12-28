@@ -24,8 +24,9 @@ frames back and forth, six frames in a row, an infrared pass, a cancel. Two thin
 an eject without the quit and the start. Where such a step is not allowed the refusal says how it goes without it. "out"
 brings out a holder the scanner was switched on with.
 
-Not written: a whole pass (`scan`) and 7200 dpi frame by frame (both rows of the sensor); the vendor's whole scan at
-7200 is the command line's (optiscan/plustek/model135i/of135i.py).
+`scan` is the vendor's scan of the whole holder at 7200 dpi, both rows of the sensor, sent by optiscan/plustek/model135i/of135i.py as
+the command line sends it (that ran on an owner's 135i, 2026-12-22; from here it has not), its rows joined afterwards (bothrows.py).
+Not written: another whole pass, and 7200 dpi frame by frame.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from optiscan.core import atomic, runlog, stored
 from optiscan.plustek import models
 from optiscan.plustek.chip import session
 from optiscan.plustek.chip.sequence import LAMP, LOADER, Aborted
-from optiscan.plustek.driver import WAIT_SLICE_SECONDS, Driver, Refused, Stopped, table_level
+from optiscan.plustek.driver import WAIT_SLICE_SECONDS, DiskFull, Driver, Refused, Stopped, room_problem, table_level
 from optiscan.plustek.sequences import framescan, load as load_seq, scan as scan_seq
 
 from . import of135i
@@ -64,6 +65,8 @@ DEEP = "The holder stood deep inside: press Eject until it is out, take it out o
 BROUGHT_OUT = ("No recording loads a holder from where this start left the scanner: take the holder out, switch the scanner off for 30 s "
                "and on, then press Connect")
 FASTER = "At 300 dpi the holder of this scanner keeps up from exposure %g on: frames set shorter are previewed at it."
+WHOLE_FIRST = ("The whole strip at 7200 is scanned straight after the holder is loaded, before any Preview: Eject, press Connect, push the "
+               "holder in, then scan the whole strip")
 LONGER = "Exposure %s is more than this scanner is asked for: %g, its longest, is taken."
 
 
@@ -197,7 +200,7 @@ class Driver135i(Driver):
         run.dark_exposures |= {max(run.exposures)}  # for the exposures asked of an open run later (FramePasses._dark_for)
         return run
 
-    def _vendors(self, step: str, do, name: str | None = None, begun: bool = True, **more) -> dict:
+    def _vendors(self, step: str, do, name: str | None = None, begun: bool = True, folder: Path | None = None, **more) -> dict:
         """One of the vendor's steps (optiscan/plustek/model135i/of135i.py) as a call of the driver, told of as `name` (`step` when not
         said). `begun` False: `do` tells of the beginning itself. `more` goes with the event of it."""
         name = name or step
@@ -206,7 +209,7 @@ class Driver135i(Driver):
             if begun:
                 self._emit(name, "begin", **more)
             self._asked = []  # what the step asks of the person (of135i.Run.load)
-            steps = of135i.Run(self.io, self._folder(), self._sleep, self._clock, say=self._asked.append)
+            steps = of135i.Run(self.io, folder or self._folder(), self._sleep, self._clock, say=self._asked.append)
             try:
                 r = do(steps)
             except of135i.Refused as e:
@@ -334,8 +337,57 @@ class Driver135i(Driver):
         self._heard()
         return {**r, "holder": bool(r["holder"]), "held": False, "moves": 1}
 
-    def scan(self, out, options=None, on_data=None) -> dict:
-        raise Refused("a whole pass is not what the editor takes from a 135i: Preview, then the frames")
+    writes_final = True  # `scan` leaves pass.raw with its rows joined (Station._scan)
+
+    def scan(self, out, options=None, on_data=None, average: bool = True) -> dict:
+        """The whole holder at 7200 dpi, both rows of the sensor kept, exposure 1: the vendor's scan, straight after a load
+        only (what ran on a scanner). `on_data` gets the lines as the sensor gives them, 10368 pixels each. Written twice
+        for a while (as it comes, then with the rows joined), so it needs some 9 GB. A cancel ends it as the vendor's
+        program ends a scan and the chip brings the holder home."""
+        from . import bothrows
+
+        if options is None or (options.dpi, options.sensor_speed, options.exposure) != (bothrows.DPI, 1, 1) or average:
+            raise Refused("a whole pass is not what the editor takes from a 135i: Preview, then the frames")
+        if self.strip_open or self._stage()[0] != "loaded":
+            raise Refused(WHOLE_FIRST)
+        out, shape = Path(out), session.shape(self._model(), bothrows.DPI)
+        line, total = bothrows.PIXELS * 6, session.pass_lines(bothrows.DPI)
+        folder = next((p for p in (out, *out.parents) if p.exists()), out)
+        if reason := room_problem(folder, shape.lines * shape.line_bytes + total * line):
+            raise Refused(reason, "disk")
+        part = out / "as-scanned"
+        rest, seen = bytearray(), [0]
+
+        def lines(data: bytes) -> None:
+            """The whole lines there are by now, cut to the editor's width."""
+            rest.extend(data)
+            whole = min(len(rest) // shape.line_bytes, total - seen[0])
+            if whole <= 0:
+                if seen[0] >= total:
+                    rest.clear()
+                return
+            piece = b"".join(bytes(rest[n * shape.line_bytes : n * shape.line_bytes + line]) for n in range(whole))
+            del rest[: whole * shape.line_bytes]
+            seen[0] += whole
+            self._emit("scan", "data", got=seen[0] * line, total=total * line)
+            if on_data:
+                on_data(piece)
+
+        self._emit("scan", "begin", total=total * line)
+        r = self._vendors("scan", lambda steps: steps.scan(bothrows.DPI, cancelled=self._cancel.is_set, on_lines=lines), begun=False, folder=part)
+        if r.get("cancelled"):
+            stopped = Stopped("cancelled", cancelled=True, raw=part / "pass.raw", lines=r["lines"], of_lines=r["of_lines"], home=True)
+            atomic.remove(part / "pass.raw", missing_ok=True)  # no part of a strip is opened
+            if r.get("disk_full"):
+                raise stopped from DiskFull(r["cancelled"])
+            raise stopped
+        self._emit("scan", "develop")
+        try:
+            said = bothrows.join(part / "pass.raw", out / "pass.raw")
+        except Exception as e:
+            raise Refused(f"The scan is whole, in {part}, but its rows were not joined ({type(e).__name__}: {e})") from e
+        atomic.remove(part / "pass.raw", missing_ok=True)  # its log and calibration lines stay
+        return {"raw": out / "pass.raw", "lines": said["lines"], "of_lines": total, "after": r.get("after", {})}
 
     def quit(self, standby: bool = True) -> dict:
         if self.strip_open:

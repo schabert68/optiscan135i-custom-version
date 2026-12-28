@@ -18,7 +18,7 @@ from optiscan.film import frames, meter
 from optiscan.plustek import models
 from optiscan.plustek.chip import session
 from optiscan.plustek.driver import Busy, DiskFull, Refused, ScanOptions, Stopped
-from optiscan.plustek.model135i.driver135i import Driver135i
+from optiscan.plustek.model135i.driver135i import WHOLE_FIRST, Driver135i
 from optiscan.plustek.model8200i import editor8200i, of8200i
 from optiscan.plustek.sequences import framescan, load as load_seq, scan as scan_seq
 
@@ -396,9 +396,36 @@ class SimulatedDriver135i(SimulatedDriver):
         return {**super().stage(), "holder": {"off": False, "started": False, "other": None}.get(self.state, True)}
 
     def scan(self, out: Path, options: ScanOptions = ScanOptions(), on_data=None, average: bool = True) -> dict:
+        if (options.dpi, options.sensor_speed, options.exposure, average) == (7200, 1, 1, False):
+            return self._both_rows(out, on_data)
         if options.dpi != meter.PRESCAN_DPI or options.sensor_speed != 1:  # what strip_preview asks for
             raise Refused("a whole pass is not what the editor takes from a 135i: Preview, then the frames", "state")
         return super().scan(out, options, on_data, average)
+
+    def _both_rows(self, out: Path, on_data) -> dict:
+        """The whole strip at 7200 as Driver135i.scan leaves it: the stored pass, every line and every pixel of it twice."""
+        self._enter(("loaded",), WHOLE_FIRST)
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            stored, lines, line = np.memmap(self.whole_raw, dtype="<u2", mode="r").reshape(-1, session.LINE_PIXELS, 3), session.pass_lines(7200), 2 * session.LINE_BYTES
+            self._emit("scan", "begin", total=lines * line)
+            with open(out / "pass.raw", "wb") as f:
+                for y in range(0, lines, 256):
+                    data = self._wide(stored[np.minimum(np.arange(y, min(y + 256, lines)) // 2, len(stored) - 1)].tobytes(), False)
+                    f.write(data)
+                    if on_data:
+                        on_data(data)
+                    self._emit("scan", "data", got=y * line + len(data), total=lines * line)
+                    if self._cancel.wait(self.seconds * 256 / lines):
+                        self.state = "scanned"
+                        self._emit("scan", "stopped")
+                        raise Stopped("cancelled", cancelled=True, raw=out / "pass.raw", lines=y, of_lines=lines, home=True)
+            (out / "pass.json").write_text(json.dumps({"line_pixels": 2 * session.LINE_PIXELS, "dpi": 7200, "lines": lines}))
+            self.state = "scanned"
+            self._emit("scan", "done")
+            return {"raw": out / "pass.raw", "lines": lines, "of_lines": lines, "after": {}}
+        finally:
+            self._lock.release()
 
     def strip_preview(self, out: Path, after_pass: bool = False, on_data=None) -> dict:
         began = self.strip_open

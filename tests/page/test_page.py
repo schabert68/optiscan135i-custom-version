@@ -202,7 +202,7 @@ class ScannerPanelTests(unittest.TestCase):
     def test_step_headings_in_order(self):
         """The scanner's four steps read top to bottom as the work goes."""
         heads = [h for h in ALL if h.tag == "h3" and "step" in h.classes and (h.inside(self.scanner) or h.inside(need(self, "sc-frames")))]
-        self.assertEqual([h.text for h in heads], ["Connect", "Settings", "Preview", "Frames"])
+        self.assertEqual([h.text for h in heads], ["Connect", "Settings", "Preview", "Whole strip, high resolution", "Frames"])
         in_order(self, heads, "step headings")
 
     def test_step_1_connect(self):

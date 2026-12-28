@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from app.scans import dust
+from app.system import jsonfile
 from optiscan.core import dng
 from optiscan.picture import chain, develop, negative
 
@@ -132,6 +133,17 @@ class Exports:
             return {"scale": 1.0, "dpi": pitch, "detail_dpi": detail_dpi, "why": "the frame needs nearly the full size"}
         return {"scale": round(scale, 3), "dpi": round(pitch * scale), "detail_dpi": detail_dpi, "why": f"detail up to {detail_dpi} dpi"}
 
+    def wanted_dpi(self) -> int | None:
+        """The resolution the person asked the scan at, where the scanner has none such and made it at 7200 (scan.json)."""
+        dpi = jsonfile.read(self.dir / "scan.json").get("wanted_dpi")
+        return dpi if isinstance(dpi, int) and not isinstance(dpi, bool) and 300 <= dpi <= 7200 else None
+
+    def sized(self, t: dict) -> dict:
+        """The target `t`, with the resolution the scan was asked at where it names no size of its own."""
+        wanted = self.wanted_dpi()
+        plain = t["format"] in ("tiff", "tiff-prophoto", "jpeg") and not t.get("resize") and not t.get("optisave")
+        return {**t, "resize": "dpi", "resize_to": wanted} if wanted and plain else t
+
     def resized(self, n: int, t: dict) -> dict:
         """How large frame n is written at the size the person chose (`t`: "resize", "resize_to", "paper" of export_options):
         {"scale" (above 1: enlarged, which adds no detail), "dpi" (of the file: of the paper for a print, so that it opens at
@@ -193,7 +205,7 @@ class Exports:
             self.export_state = {"running": True, "format": targets[0]["format"], "formats": [t["format"] for t in targets], "frame": "", "at": 1,
                                  "of": len(numbers), "what": "measuring", "done": 0, "total": 0, "share": 0.0, "file": "", "started": self.export_started}
             jobs = []
-            for t in targets:
+            for t in map(self.sized, targets):
                 fmt, into = t["format"], t.get("into")
                 tif = fmt in ("tiff", "tiff-prophoto")
                 job = {"format": fmt, "options": t, "space": None if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",

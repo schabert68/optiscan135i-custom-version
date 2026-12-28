@@ -170,6 +170,25 @@ $("sc-preview").onclick = (e) => {
   resetLive();
   press("scan", { dpi: 300, exposure: 1, mirror: mirror() });  // one row of the sensor
 };
+// A 135i above 3600: the whole holder at its 7200, the files at the resolution asked for. Before any Preview.
+$("sc-whole-dpi").value = pref("scanner", {})?.wholeDpi || 4500;
+const wholeDpi = () => Math.min(7200, Math.max(3600, Math.round(+$("sc-whole-dpi").value) || 4500));
+$("sc-whole-dpi").onchange = () => { $("sc-whole-dpi").value = kept.wholeDpi = wholeDpi(); setPref("scanner", { ...kept }); };
+$("sc-whole-go").onclick = (e) => {
+  if (e.detail > 1) return;
+  if (stopper() === "sc-whole-go") { stopNow(); return; }
+  starter = "sc-whole-go";
+  resetLive();
+  press("scan", { dpi: 7200, exposure: 1, ultra: true, wanted: wholeDpi(), mirror: mirror() });
+};
+function paintWhole(s) {
+  $("sc-whole").hidden = !s.limits?.whole_ultra || !!s.by_hand;
+  const on = stopper() === "sc-whole-go";
+  put($("sc-whole-go"), on ? (stopWaits() ? "Stopping…" : "Stop") : "Scan the whole strip");
+  $("sc-whole-go").disabled = s.busy ? !on || stopWaits() : !holderIn() || !!plan;
+  $("sc-whole-dpi").disabled = !!s.busy;
+  put($("sc-whole-note"), plan && !s.busy ? "Only before a Preview: Eject, Connect, then the holder in again." : "About 10 minutes, no infrared. Instead of Preview and Scan.");
+}
 // ---------- an OpticFilm 8200i or 8300i: the holder pushed by hand, a frame at a time (Station.frame) ----------
 // Preview: the frame in the window at 600 dpi, a scan of its own. Scan frame: the frame at the resolution and exposure
 // chosen, added to the scan of this film. While a pass runs, the button that started it is its Stop.
@@ -590,6 +609,7 @@ function apply(s) {
   applyHand(s);
   nextStep();
   paintButtons();
+  paintWhole(s);
   for (const id of ["sc-dpi", "sc-side"]) $(id).disabled = !!busy;
   // The raw rows show while a pass runs, and stay after one that ended with nothing to open (stopped, cancelled); a
   // finished scan is opened, and its strip with the frame boxes takes the place back (the cut table needs them).

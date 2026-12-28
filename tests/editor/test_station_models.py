@@ -93,7 +93,7 @@ class WhichScanner(Models):
                 self.assertEqual((s["key"], s["by_hand"], s["connected"]), (key, key in models.BY_HAND, True))
                 self.assertEqual(joins.station_model(station).key, key)
                 self.assertEqual(station._driver.log_dir, self.scans / f"{key}-logs")
-                self.assertEqual(s["limits"], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False} if key == "135i" else {})
+                self.assertEqual(s["limits"], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False, "whole_ultra": True} if key == "135i" else {})
                 if key in models.BY_HAND:
                     self.assertEqual((s["offers"]["model"], s["offers"]["dpis"]), (key, list(station._driver.frame_dpis)))
                     self.assertGreater(s["offers"]["seconds"]["7200"], s["offers"]["infrared_seconds"])

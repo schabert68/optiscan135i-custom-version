@@ -654,7 +654,7 @@ class OnAWholeUnit(unittest.TestCase):
                 d.close()
                 self.assertEqual((d._frames_class, d._wide_frames_class, hasattr(d, "infrared_separate")), (frames_class, wide, False))
         self.assertEqual(kinds, ["Driver135i", "Driver", "Driver8200i", "Driver135i"])
-        self.assertEqual(limits[0], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False})
+        self.assertEqual(limits[0], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False, "whole_ultra": True})
         self.assertEqual(limits[1], {"dpis": [1800, 3600, 7200], "longest_exposure": 12, "whole_pass": True})
         self.assertEqual(limits[2], {})
         json.dumps(limits)

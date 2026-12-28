@@ -69,7 +69,7 @@ from optiscan.plustek.driver import (
     VendorAppRunning,
     room_problem,
 )
-from optiscan.plustek.model135i.driver135i import Driver135i
+from optiscan.plustek.model135i.driver135i import WHOLE_FIRST, Driver135i
 from optiscan.plustek.model8200i import editor8200i, of8200i
 from optiscan.plustek.sequences import framescan, load as load_seq, scan as scan_seq, widescan
 
@@ -458,11 +458,17 @@ class Station(LivePicture):
                 return False
         try:
             dpi, exposure, mirror, speed, ultra, half = self._check(options)
-            self._may_ask(whole=dpi != framescan.PREVIEW_DPI)
+            wanted = options.get("wanted")  # the dpi the files are to have, of a scan at 7200 (scan.json "wanted_dpi")
+            if wanted is not None and (isinstance(wanted, bool) or not isinstance(wanted, int) or not ultra or not frames.DPI <= wanted <= 7200):
+                raise ValueError(f"The resolution of the whole strip must be a whole number from {frames.DPI} to 7200 dpi.")
+            whole_ultra = ultra and dpi == 7200 and exposure == 1 and self._limits.get("whole_ultra")
+            self._may_ask(whole=dpi != framescan.PREVIEW_DPI and not whole_ultra)
+            if whole_ultra and self._strip_open():  # asked before _scan brings that holder home
+                raise ValueError(WHOLE_FIRST + ".")
         except ValueError as e:
             self._fail("refused", str(e))
             return True
-        return self._submit("scan", lambda: self._scan(dpi, exposure, mirror, speed, ultra=ultra, half=half))
+        return self._submit("scan", lambda: self._scan(dpi, exposure, mirror, speed, ultra=ultra, half=half, wanted=wanted))
 
     def plan(self, folder: Path) -> dict:
         """What a preview (a pass at 300 dpi in `folder`) says about the frames: for each its place in a whole pass
@@ -1761,7 +1767,7 @@ class Station(LivePicture):
         self._scan(300, 1, False, 2, calibration=True)
 
     def _scan(self, dpi: int, exposure: int, mirror: bool, speed: int = 2, calibration: bool = False, ultra: bool = False,
-              half: bool = False) -> None:
+              half: bool = False, wanted: int | None = None) -> None:
         """A whole pass. `speed` 1 reads both rows of the sensor into sensor.raw (lines of 10368 pixels); afterwards the rows
         are joined into pass.raw: averaged (lines of 5184, the normal scan; sensor.raw is removed) or, `ultra`, kept (10368).
         `half`: the normal scan with its pairs of lines averaged too, a pass of 1800 dpi (wide.halve).
@@ -1825,7 +1831,8 @@ class Station(LivePicture):
             if (out / "pass.raw").exists() and not calibration:
                 atomic.write(out / "scan.json", json.dumps(
                     {"dpi": dpi // 2 if halved else dpi, "exposure": made, "mirror": mirror, "film": film_choice(self.scans),
-                     **({"sensor_speed": 1, "averaged": not ultra} if speed == 1 else {}), **({"halved": True} if halved else {})}, indent=1))
+                     **({"sensor_speed": 1, "averaged": not ultra} if speed == 1 else {}), **({"halved": True} if halved else {}),
+                     **({"model": model.key} if speed == 1 and model is not models.OF135 else {}), **({"wanted_dpi": wanted} if wanted else {})}, indent=1))
 
         whole, seen = session.pass_lines(dpi) * self._line_bytes, [0]
         halved = False  # the pass made into 1800 dpi (half): finish() says so in scan.json

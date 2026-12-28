@@ -666,17 +666,19 @@ class Simulated(Rounds):
         passes = [{**p, "exposure": 12}]
         self.assertEqual(len(d.scan_frames(self.folder / "f", passes, sensor_speed=1)["notes"]), 1)
         self.assertEqual(passes[0]["exposure"], 8)
-        self.assertEqual(d.limits(), {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False})
+        self.assertEqual(d.limits(), {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False, "whole_ultra": True})
 
 
 class ForThePage(Rounds):
     def test_what_it_can_be_asked_for(self):
         _, station = self.connected()
-        self.assertEqual(station.snapshot()["limits"], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False})
+        self.assertEqual(station.snapshot()["limits"], {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False, "whole_ultra": True})
         name = Path(self.preview(station)["last_scan"]).name
         passes = len(station._driver.io.passes)
         for ask, said in ((lambda: station.scan({"dpi": 3600, "exposure": 1}), "An OpticFilm 135i makes no pass over the whole holder"),
-                          (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True}), "makes no pass over the whole holder"),
+                          (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True}), "before any Preview"),
+                          (lambda: station.scan({"dpi": 7200, "exposure": 2, "ultra": True}), "makes no pass over the whole holder"),
+                          (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True, "wanted": 9000}), "from 3600 to 7200"),
                           (station.calibrate, "calibrate from an open scan instead"),
                           (lambda: station.scan_frames({"name": name, "exposures": [1] * 6, "ultra": True}),
                            "An OpticFilm 135i makes no scan at 7200 dpi: choose 1800 or 3600."),

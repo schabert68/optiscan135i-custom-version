@@ -137,6 +137,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_135i_second.py` | What a 135i is sent after the first scan of a session and at other resolutions, against recordings |
 | `test_135i_units.py` | A 135i whose sensor pins read otherwise: the same sequences, and refusals |
 | `test_driver135i.py` | The editor's driver for a 135i on a made-up scanner: previews, frames, infrared, stops |
+| `test_bothrows.py` | The whole strip at 7200 on a 135i against a recording, and its two rows joined |
 | `test_of135i.py` | The 135i from the command line: state read, what is refused, the log of every transfer |
 | `test_of8200i.py` | The 8200i's scans are those of VueScan in an owner's recordings, transfer for transfer |
 | `test_of8300i.py` | The 8300i's registers, codes and motor tables against an owner's numbers, and its driver |

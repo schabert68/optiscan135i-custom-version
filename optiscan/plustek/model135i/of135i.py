@@ -359,7 +359,7 @@ class Run:
 
         return self._run("load", self._from("load"), lambda io, name: load_seq.load_135i(io, self.sleep, self.clock, **form), prepare)
 
-    def scan(self, dpi: int = 3600, on_data=None, infrared: bool = False, cancelled=None, stop_at: float | None = None) -> dict:
+    def scan(self, dpi: int = 3600, on_data=None, infrared: bool = False, cancelled=None, stop_at: float | None = None, on_lines=None) -> dict:
         """The vendor's scan into pass.raw of the run's directory. `infrared`: its scan with infrared
         (optiscan/plustek/model135i/toggle.py, 3600 only): the lines as they come into toggle.raw, an infrared and a colour line in
         turn, of which pass.raw and infrared.raw are made afterwards (optiscan/picture/infrared.py). At 7200 a line has the
@@ -369,7 +369,7 @@ class Run:
 
         `cancelled()` true, or the part `stop_at` of the pass read: the pass is ended as the vendor's program ends one
         (scan.Scan._cancelled_home; three recordings), the chip brings the holder home and the result has
-        "cancelled", with the lines read so far in the file. It is asked with every piece of data, so a stop wished
+        "cancelled", with the lines read so far in the file. `on_lines(data)`: the data itself, as it comes. It is asked with every piece of data, so a stop wished
         for during the calibration comes at the start of the pass, CUT_FROM_DPI into it."""
         step = "infrared" if infrared else "scan"
         if infrared and dpi != 3600:
@@ -401,6 +401,8 @@ class Run:
             got[0] += len(data)
             if on_data:
                 on_data(got[0], total)
+            if on_lines:
+                on_lines(data)
             if full and least <= got[0] < total:
                 raise full[0]
             if got[0] < total and got[0] >= least:

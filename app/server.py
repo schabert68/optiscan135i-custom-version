@@ -412,7 +412,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(scan.optisave(n))
         if what == "resized":  # how large the frame would be written at a size the person chose
             try:
-                t = export_options(query)
+                t = scan.sized(export_options(query))
                 return self.json(scan.resized(n, t) if t.get("resize") else {"error": "resize: dpi, pixels or print"}, 200 if t.get("resize") else 400)
             except ValueError as e:
                 return self.json({"error": str(e)}, 400)

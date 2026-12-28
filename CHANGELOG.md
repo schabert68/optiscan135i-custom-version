@@ -5,6 +5,10 @@ Settings › General › About and in `optiscan --version`.
 
 ## Unreleased
 
+- **OpticFilm 135i: above 3600 dpi.** Scan has "Whole strip, high resolution": the whole holder at 7200 dpi with both rows of the sensor, the
+  highest the scanner has, for files at any resolution from 3600 to 7200. Straight after Connect, before a Preview; about ten minutes, no
+  infrared, 9 GB of room while it is made. The commands are those of the vendor's scan as recorded, which ran on an owner's 135i from the command
+  line; from the application it has not run on a scanner yet.
 - **A size of your own for a TIFF or a JPEG.** Export has a Size for each format: Full size, Custom dpi, Long side in pixels, or Print
   size (A5 to A2, A3+) at the dpi of the print. The line under it says how many pixels and centimetres that gives, and when the
   frame would be enlarged. The scan itself is made as before. A print-size file is marked with the dpi of the print, so it opens at its size on paper.

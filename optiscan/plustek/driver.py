@@ -447,7 +447,9 @@ class Driver:
         if profile is None:
             return {}
         return {"dpis": sorted({1800} | {dpi for dpi in profile.pass_dpis if dpi >= 3600}), "longest_exposure": self.longest_exposure,
-                "whole_pass": not profile.vendor_only}
+                "whole_pass": not profile.vendor_only,
+                # a 135i: the vendor's scan of the whole holder at 7200, both rows of the sensor (Driver135i.scan)
+                **({"whole_ultra": True} if profile.vendor_only and models.step_allowed(self._model(), "ultra") else {})}
 
     def cancel(self) -> None:
         self._cancel.set()
