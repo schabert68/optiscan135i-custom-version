@@ -410,6 +410,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(scan.sharpness(n))
         if what == "optisave":  # how large OptiSave would write the frame
             return self.json(scan.optisave(n))
+        if what == "resized":  # how large the frame would be written at a size the person chose
+            try:
+                t = export_options(query)
+                return self.json(scan.resized(n, t) if t.get("resize") else {"error": "resize: dpi, pixels or print"}, 200 if t.get("resize") else 400)
+            except ValueError as e:
+                return self.json({"error": str(e)}, 400)
         if what == "learned" and method == "GET":  # what the person's exports say of the frame (app/scans/learn.py)
             return self.json(scan.learned(n))
         if what == "noise":
@@ -507,7 +513,8 @@ class Handler(BaseHTTPRequestHandler):
                 out["dust"] = scan.export_dust
             return self.json(out)
         scan.export_note = ""
-        files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"])
+        files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"],
+                            **{k: opts[k] for k in ("resize", "resize_to", "paper") if k in opts})
         if files is None:
             return self.json({"error": "an export is running"}, 409)
         out = {"files": files, "seconds": round(time.time() - started, 1)}

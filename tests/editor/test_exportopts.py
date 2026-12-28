@@ -176,6 +176,40 @@ class Served(Bed):
                     self.assertIn(why, o["why"])
         self.assertFalse(exports.export_options({"format": "jpeg", "optisave": True})["optisave"])  # for the TIFFs only
 
+    def test_a_size_of_the_persons_own(self):
+        full = self.scan.final_size(1, self.scan.settings(1)["rotation"])
+        pitch = develop.pitch_dpi(self.scan.dpi, self.scan.width)  # 300: the pass of the bed is a small one
+        low = mock.patch.dict(exports.RESIZES, {"dpi": (100, 7200), "pixels": (100, 15000), "print": (30, 600)})
+        low.start()
+        self.addCleanup(low.stop)
+        cases = (({"resize": "dpi", "resize_to": 200}, 200 / pitch, 200), ({"resize": "pixels", "resize_to": 240}, 240 / max(full), None),
+                 ({"resize": "print", "resize_to": 40, "paper": "a5"}, min(210 / 25.4 * 40 / max(full), 148 / 25.4 * 40 / min(full)), 40),
+                 ({"resize": "dpi", "resize_to": 400}, 400 / pitch, 400))
+        for options, scale, dpi in cases:
+            size = (round(full[0] * scale), round(full[1] * scale))
+            query = "&".join(f"{k}={v}" for k, v in options.items())
+            told = json.loads(self.call(f"/api/frame/1/resized?{query}")[1])
+            self.assertEqual(tuple(told["size"]), size, options)
+            many = [{"format": f, **options} for f in ("tiff", "tiff-prophoto", "jpeg")]
+            for body in ({"targets": many}, {"targets": many[:1]}, {"targets": many[2:]}, {"format": "tiff", **options}):
+                status, out, _ = self.call("/api/export", {"frames": [1], **body})
+                self.assertEqual(status, 200)
+                out = json.loads(out)
+                for file in out.get("files") or [f for r in out["results"] for f in r["files"]]:
+                    with Image.open(self.folder / file) as im:
+                        self.assertEqual(im.size, size, (file, options))
+                        self.assertAlmostEqual(float(im.info["dpi"][0]), dpi or told["dpi"], delta=1)
+
+    def test_a_size_that_cannot_be_is_refused_and_one_of_another_format_left_out(self):
+        for bad in ({"resize": "acres", "resize_to": 5}, {"resize": "dpi"}, {"resize": "dpi", "resize_to": "nan"}, {"resize": "dpi", "resize_to": 9000},
+                    {"resize": "pixels", "resize_to": True}, {"resize": "print", "resize_to": 300, "paper": "b9"}):
+            with self.assertRaises(ValueError, msg=bad):
+                exports.export_options(bad)
+            self.assertEqual(self.call("/api/export", {"frames": [1], **bad})[0], 400)
+        for fmt in ("dng", "instagram"):
+            self.assertNotIn("resize", exports.export_options({"format": fmt, "resize": "dpi", "resize_to": 2400}))
+        self.assertFalse(exports.export_options({"optisave": True, "resize": "dpi", "resize_to": 2400})["optisave"])
+
     def test_a_dng_holds_the_scan_as_it_is_a_preview_and_the_settings(self):
         from optiscan.core import dng
 

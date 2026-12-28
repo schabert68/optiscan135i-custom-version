@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Unreleased
+
+- **A size of your own for a TIFF or a JPEG.** Export has a Size for each format: Full size, Custom dpi, Long side in pixels, or Print
+  size (A5 to A2, A3+) at the dpi of the print. The line under it says how many pixels and centimetres that gives, and when the
+  frame would be enlarged. The scan itself is made as before. A print-size file is marked with the dpi of the print, so it opens at its size on paper.
+
 ## 0.3.6 (2026-12-27)
 
 Tried on models of the scanners and on simulated scans; this version has not run on a scanner yet.

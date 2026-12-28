@@ -24,6 +24,10 @@ _at_work: list = []  # those scans themselves (at_work)
 OPTISAVE_MARGIN = 1.15  # pixels per inch written for each one the sharper axis of the frame holds
 OPTISAVE_LEAST = 0.25  # never smaller than this share of the full size
 OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves little and resamples the picture
+# A size the person chose for a TIFF or a JPEG ("resize"), with the numbers "resize_to" may have: "dpi" of the film, "pixels"
+# of the longer side, or "print": the frame as large as fits on "paper", at so many pixels per inch of the paper.
+RESIZES = {"dpi": (300, 7200), "pixels": (500, 15000), "print": (72, 600)}
+PAPERS = {"a5": (210, 148), "a4": (297, 210), "a3": (420, 297), "a3+": (483, 329), "a2": (594, 420)}  # mm
 
 
 def exporting(folder: Path | None = None) -> bool:
@@ -59,7 +63,24 @@ def export_options(source: dict) -> dict:
     except (TypeError, ValueError):
         raise ValueError("margin: a number from 0 to 20 (percent of the picture's shorter side)") from None
     optisave = source.get("optisave") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")
-    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave}
+    resize, to, paper = source.get("resize") or None, source.get("resize_to"), source.get("paper") or "a4"
+    if resize is not None and resize not in RESIZES:
+        raise ValueError("resize: dpi, pixels or print")
+    if resize and fmt in ("tiff", "tiff-prophoto", "jpeg"):
+        low, high = RESIZES[resize]
+        try:
+            if isinstance(to, bool) or not low <= float(to) <= high:
+                raise ValueError
+            to = round(float(to))
+        except (TypeError, ValueError):
+            raise ValueError(f"resize_to: a number from {low} to {high} for {resize}") from None
+        if resize == "print" and paper not in PAPERS:
+            raise ValueError(f"paper: {', '.join(PAPERS)}")
+        optisave = False  # the person's own size goes before the one OptiSave would choose
+    else:
+        resize = to = None
+    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave,
+            **({"resize": resize, "resize_to": to, **({"paper": paper} if resize == "print" else {})} if resize else {})}
 
 
 # The folder of each format of the export beside a scan, in <scan dir>/export/: two formats never write over each other.
@@ -111,22 +132,37 @@ class Exports:
             return {"scale": 1.0, "dpi": pitch, "detail_dpi": detail_dpi, "why": "the frame needs nearly the full size"}
         return {"scale": round(scale, 3), "dpi": round(pitch * scale), "detail_dpi": detail_dpi, "why": f"detail up to {detail_dpi} dpi"}
 
+    def resized(self, n: int, t: dict) -> dict:
+        """How large frame n is written at the size the person chose (`t`: "resize", "resize_to", "paper" of export_options):
+        {"scale" (above 1: enlarged, which adds no detail), "dpi" (of the file: of the paper for a print, so that it opens at
+        its printed size, else of the film), "size" (width, height)}."""
+        width, height = self.final_size(n, self.settings(n)["rotation"])
+        pitch, to = develop.pitch_dpi(self.dpi, self.width), t["resize_to"]
+        if t["resize"] == "dpi":
+            scale = to / pitch
+        elif t["resize"] == "pixels":
+            scale = to / max(width, height)
+        else:  # the paper turned as the frame is; the whole frame on it
+            long, short = (mm / 25.4 * to for mm in PAPERS[t["paper"]])
+            scale = min(long / max(width, height), short / min(width, height))
+        return {"scale": scale, "dpi": to if t["resize"] == "print" else max(1, round(pitch * scale)), "size": list(develop.scaled_size(width, height, scale))}
+
     def final_size(self, n: int, rotation: int) -> tuple[int, int]:
         """(width, height) of frame n as exported."""
         rows, cols = develop.frame_size(self.windows[n - 1], self.dpi, self.width)
         return (cols, rows) if rotation % 180 == 0 else (rows, cols)
 
     def export(self, numbers: list[int], fmt: str = "tiff", border: str = "white", into: Path | None = None,
-               fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False) -> list[str] | None:
+               fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False, **resize) -> list[str] | None:
         # "tiff": 16 bit, tagged sRGB; "tiff-prophoto": 16 bit, ProPhoto RGB (same colours, converted last)
         """Writes the frames at full size, with the numbers of the strip and the saved settings, into a folder of
         its own for each format in <scan dir>/export/ (EXPORT_FOLDERS): fmt "tiff" (16 bit), "jpeg" (quality 95,
         sRGB), "instagram" (see develop.instagram_image, which `border`, `fit`, `margin` and `margin_colour` are for). `into`: a folder the person chose instead of <scan dir>/export; the names there
         begin with the name of the scan, so that the frames of two films do not take each other's place. The files
         are named relative to the scan's folder when they are in it, else by their whole path. One export at a time:
-        None when another is running. One format of export_many."""
+        None when another is running. One format of export_many. `resize`: "resize", "resize_to" and "paper" of export_options."""
         done = self.export_many(numbers, [{"format": fmt, "border": border, "into": into, "fit": fit, "margin": margin,
-                                           "margin_colour": margin_colour, "optisave": optisave}])
+                                           "margin_colour": margin_colour, "optisave": optisave, **resize}])
         if done is None:
             return None
         if "note" in done[0]:
@@ -135,7 +171,7 @@ class Exports:
 
     def export_many(self, numbers: list[int], targets: list[dict]) -> list[dict] | None:
         """The frames in every target at once: a target is the options of one format ({"format", "border", "fit",
-        "margin", "margin_colour", "optisave"} as export_options gives them, and "into", see `export`). Each frame is
+        "margin", "margin_colour", "optisave", "resize"...} as export_options gives them, and "into", see `export`). Each frame is
         developed once for all the formats of one colour space (sRGB TIFF, JPEG and Instagram are one 16-bit frame
         written three ways), and for the two spaces together the frame is rendered once and burned twice: the files
         are those of one export per format, byte for byte. The dust repair is laid in once per space, before any
@@ -163,7 +199,8 @@ class Exports:
                 job = {"format": fmt, "options": t, "space": None if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",
                        "folder": into if into is not None else self.dir / "export" / EXPORT_FOLDERS[fmt],
                        "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": EXPORT_EXT.get(fmt, "jpg"),
-                       "sizes": {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
+                       "sizes": {n: self.resized(n, t) for n in numbers} if t.get("resize") and fmt not in ("dng", "instagram")
+                       else {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
                        "out": {"format": fmt, "files": []}}
                 if t.get("optisave") and tif:
                     job["out"]["optisave"] = []
@@ -204,22 +241,22 @@ class Exports:
                         fmt, p = job["format"], path[id(job)]
                         mended = self.export_state["what"] == "dust" and self.export_state["total"]  # a repair was just made: its share stays
                         say(what="writing", format=fmt, file=p.name, done=0, total=0, share=EXPORT_MENDED if mended else self.export_state["share"])
+                        scale, dots = job["sizes"].get(n, {}).get("scale", 1.0), job["sizes"].get(n, {}).get("dpi", pitch)
                         if job["ext"] == "tif":  # as develop.export_frame writes it
-                            scale = job["sizes"].get(n, {}).get("scale", 1.0)
-                            out = develop.reduced(words, scale) if scale < 1 else words
+                            out = develop.reduced(words, scale) if scale != 1 else words
                             height, width = out.shape[:2]
                             tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
-                                       max(1, round(pitch * min(1.0, scale))), None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name()))
+                                       dots, None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name()))
                             saved(job, scale, (width, height))
                         elif fmt == "jpeg":
-                            develop.save_jpeg(develop.to_8bit(words), p, 95, pitch, self.scanner_name())
+                            develop.save_jpeg(develop.to_8bit(develop.reduced(words, scale) if scale != 1 else words), p, 95, dots, self.scanner_name())
                         else:
                             o = job["options"]
                             develop.save_jpeg(develop.instagram_image(words, o.get("border", "white"), o.get("fit"), o.get("margin", 0), o.get("margin_colour", "white")), p, 92, scanner=self.scanner_name())
                         done(job, p)
 
                     def saved(job, scale, size):
-                        if scale < 1:
+                        if "optisave" in job["out"] and scale < 1:
                             entry = {"frame": label, "scale": scale, "size": list(size), "dpi": job["sizes"][n]["dpi"]}
                             job["out"]["optisave"].append(entry)
                             self.export_saved.append(entry)
@@ -241,7 +278,7 @@ class Exports:
                     if len(dev) == 1 and dev[0]["ext"] == "tif":  # one TIFF: written from the blocks, the frame held once
                         job, sp = dev[0], spaces[0]
                         scale = job["sizes"].get(n, {}).get("scale", 1.0)
-                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, progress=rows(0.0, top), scanner=self.scanner_name())
+                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, tag=job["sizes"].get(n, {}).get("dpi"), progress=rows(0.0, top), scanner=self.scanner_name())
                         saved(job, scale, size)
                         done(job, path[id(job)])
                     elif len(spaces) == 1:  # one frame for every format of the space

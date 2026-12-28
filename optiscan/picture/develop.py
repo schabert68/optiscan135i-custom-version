@@ -381,13 +381,18 @@ def burn_rows(v: np.ndarray, space: str | None = None, words: bool = False, bloc
     return one(0)[1] if out is None else out
 
 
+def scaled_size(width: int, height: int, scale: float) -> tuple[int, int]:
+    """The (width, height) of a picture made `scale` times as large."""
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
 def reduced(words: np.ndarray, scale: float) -> np.ndarray:
     """A 16-bit picture (H, W, 3) made smaller by `scale` in both directions (Lanczos, each colour in float): the
-    detail above the new pixel pitch is taken out, not folded back. Needs Pillow."""
+    detail above the new pixel pitch is taken out, not folded back. A `scale` above 1 enlarges it the same way. Needs Pillow."""
     from PIL import Image
 
     h, w = words.shape[:2]
-    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    size = scaled_size(w, h, scale)
     small = np.stack([np.asarray(Image.fromarray(words[..., c].astype(np.float32), "F").resize(size, Image.LANCZOS)) for c in range(3)], axis=-1)
     return np.clip(np.round(small), 0, 65535).astype("<u2")
 
@@ -428,7 +433,7 @@ def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings,
 
 def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.ndarray | None, numbers: dict,
                  frame_number: int, settings: dict, path, block: int = BLOCK, grain: dict | None = None,
-                 space: str | None = None, touch=None, scale: float = 1.0, progress=None, scanner: str | None = None) -> tuple[int, int]:
+                 space: str | None = None, touch=None, scale: float = 1.0, tag: int | None = None, progress=None, scanner: str | None = None) -> tuple[int, int]:
     """Writes the frame at full size as a 16-bit TIFF: the window cut as the
     previews are (`negative.window`, streaks taken out, nothing binned),
     developed with the stored numbers and the settings of the frame, turned by
@@ -438,20 +443,21 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     Without Pillow (the profile of sRGB) "srgb" writes untagged.
     `touch(words)`: called with the whole frame, 16 bit, mirrored and turned, just before it is written; it may
     change it in place (the editor's dust repair).
-    `scale` below 1: the frame is written that much smaller (`reduced`), its dpi tag lowered with it.
+    `scale` other than 1: the frame is written that much smaller or larger (`reduced`), its dpi tag with it, or `tag`.
     `progress(done, in all)`: called from this thread, in order, as blocks are finished, for a bar (rows of the
     frame; see `developed` for a frame with detail controls). The file is written after the last call.
     `scanner`: the model that made it, named in the file with this program (tiff.made_by); None: neither."""
     icc, made = tiff_profile(space), tiff.made_by(scanner) if scanner else None
-    if scale < 1 or detail.active(chain.clean(settings)):  # filtered or made smaller as one piece (see render_float)
+    dots = tag or max(1, round(pitch_dpi(dpi, data.shape[1]) * scale))
+    if scale != 1 or detail.active(chain.clean(settings)):  # filtered or made smaller as one piece (see render_float)
         words = developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain, block, space, progress)
         if touch:
             touch(words)
-        if scale < 1:
+        if scale != 1:
             words = reduced(words, scale)
         height, width = words.shape[:2]
         tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in words),
-                   max(1, round(pitch_dpi(dpi, data.shape[1]) * min(1.0, scale))), None, icc, made)
+                   dots, None, icc, made)
         return width, height
     out = _words(data, window, dpi, gains, numbers, frame_number, settings, block, space, progress)
     if mirror:
@@ -460,7 +466,7 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     if touch:
         touch(out)
     height, width = out.shape[:2]
-    tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in out), pitch_dpi(dpi, data.shape[1]), None, icc, made)
+    tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in out), dots, None, icc, made)
     return width, height
 
 

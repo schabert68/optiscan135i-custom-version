@@ -8,13 +8,19 @@ import { pref, setPref } from "../shared/prefs.js";
 
 const $ = (id) => document.getElementById(id);
 // DNG first: the format of a first start and of "+ Format" (the author's choice, 2026-12-12)
-const FORMATS = { dng: "DNG: the raw scan", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram" };
+const FORMATS = { dng: "DNG: the raw scan", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG", instagram: "JPEG for Instagram" };
 const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG" };
 const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng" };
 const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // app/scans/exports.py EXPORT_FOLDERS
 const FITS = { crop: "Crop", pad: "Pad", none: "As is" };
 const FIT_TITLES = { crop: "Crop: a frame that is not 4:5 is cut to 4:5, 1080 x 1350", pad: "Pad: the whole frame inside 4:5, the rest of the 1080 x 1350 canvas filled with the border colour", none: "As is: nothing cropped, nothing added; the frame only made smaller to fit 1080 x 1350" };
 const COLOURS = { white: "White", black: "Black" };
+
+// A size of the person's own for a TIFF or a JPEG (app/scans/exports.py RESIZES, PAPERS): least, most and first number of each
+const SIZES = { "": "Full size", dpi: "Custom dpi", pixels: "Long side, pixels", print: "Print size" };
+const LIMITS = { dpi: [300, 7200, 2400], pixels: [500, 15000, 4000], print: [72, 600, 300] };
+const UNITS = { dpi: "dpi", pixels: "px", print: "dpi" };
+const PAPERS = { a5: "A5", a4: "A4", a3: "A3", "a3+": "A3+", a2: "A2" };
 
 let scan = null;  // {name, path, frames} of the open scan
 let ticked = new Set();
@@ -34,13 +40,22 @@ function targets() {
     t.colour = COLOURS[t.colour] ? t.colour : t.border === "black" ? "black" : "white";
     t.margin = Math.min(20, Math.max(0, Number.isFinite(+t.margin) ? +t.margin : 0));
     delete t.border;
+    if (!LIMITS[t.resize]) t.resize = "";
+    else t.resizeTo = within(t.resize, t.resizeTo);
+    if (!PAPERS[t.paper]) t.paper = "a3";
   }
   return list;
 }
 // What is sent for a target: the options of POST /api/export and of the preview (fit, size and colour only for Instagram).
+function within(resize, to) {
+  const [least, most, first] = LIMITS[resize];
+  return Number.isFinite(+to) && +to > 0 ? Math.min(most, Math.max(least, Math.round(+to))) : first;
+}
+const canResize = (t) => isTiff(t) || t.format === "jpeg";
+const sizing = (t) => (canResize(t) && t.resize ? { resize: t.resize, resize_to: t.resizeTo, ...(t.resize === "print" ? { paper: t.paper } : {}) } : {});
 const isTiff = (t) => EXT[t.format] === "tif";
 const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
-  ...(isTiff(t) && t.optisave ? { optisave: true } : {}) });
+  ...(isTiff(t) && t.optisave && !t.resize ? { optisave: true } : {}), ...sizing(t) });
 const keep = (list) => setPref("export", { targets: list });
 
 // Two ticked targets that would write the same files: the same format twice into one folder, or two formats of one
@@ -68,7 +83,11 @@ function drawTargets() {
     el.innerHTML = `<div class="row"><input type="checkbox" class="on" title="Write this format at Export"${t.on ? " checked" : ""}>`
       + `<select class="fmt" title="Format">${Object.entries(FORMATS).map(([v, n]) => `<option value="${v}"${v === t.format ? " selected" : ""}>${n}</option>`).join("")}</select>`
       + `<button class="del" title="Remove this format"${list.length > 1 ? "" : " disabled"}>&times;</button></div>`
-      + `<div class="row opti"${isTiff(t) ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
+      + `<div class="row size"${canResize(t) ? "" : " hidden"}><span class="lab">Size</span><select class="resize" title="How large the file is. Full size: every pixel of the scan. Custom dpi: of the film, as a scan at that resolution. Print size: the whole frame as large as fits on the paper">${Object.entries(SIZES).map(([v, n]) => `<option value="${v}"${v === t.resize ? " selected" : ""}>${n}</option>`).join("")}</select></div>`
+      + `<div class="row size-of"${canResize(t) && t.resize ? "" : " hidden"}><span class="lab"></span><select class="paper" title="The paper"${t.resize === "print" ? "" : " hidden"}>${Object.entries(PAPERS).map(([v, n]) => `<option value="${v}"${v === t.paper ? " selected" : ""}>${n}</option>`).join("")}</select>`
+      + `<label title="${t.resize ? `From ${LIMITS[t.resize][0]} to ${LIMITS[t.resize][1]}` : ""}"><input type="number" class="resize-to" step="1"${t.resize ? ` min="${LIMITS[t.resize][0]}" max="${LIMITS[t.resize][1]}" value="${t.resizeTo}"` : ""}> ${UNITS[t.resize] || ""}</label></div>`
+      + `<div class="sized" title="The file of the frame shown"></div>`
+      + `<div class="row opti"${isTiff(t) && !t.resize ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
       + `<div class="saving" title="What OptiSave does with the frame shown"></div>`
       + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative">The frame as scanned (a negative), the editor's settings inside</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
@@ -87,6 +106,9 @@ function drawTargets() {
     const change = (part) => { const now = targets(); now[i] = { ...now[i], ...part }; keep(now); drawTargets(); };
     el.querySelector(".on").onchange = (e) => change({ on: e.target.checked });
     el.querySelector(".fmt").onchange = (e) => change({ format: e.target.value });
+    el.querySelector(".resize").onchange = (e) => change({ resize: e.target.value, resizeTo: undefined });
+    el.querySelector(".resize-to").onchange = (e) => change({ resizeTo: within(t.resize, e.target.value) });
+    el.querySelector(".paper").onchange = (e) => change({ paper: e.target.value });
     el.querySelector(".optisave").onchange = (e) => change({ optisave: e.target.checked });
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
     el.querySelectorAll(".colour button").forEach((b) => (b.onclick = () => change({ colour: b.dataset.v })));
@@ -158,7 +180,7 @@ async function drawPreview() {
   box.hidden = !n || !t;
   if (box.hidden) return;
   drawSaving();
-  const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, want = `${key}|${JSON.stringify({ ...options(t), optisave: 0 })}`;
+  const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, want = `${key}|${JSON.stringify({ ...options(t), optisave: 0, resize: 0, resize_to: 0, paper: 0 })}`;
   if (previewOf !== key) {  // another frame: its small picture until the renders come
     previewOf = key;
     drawn = "";
@@ -198,17 +220,31 @@ async function drawPreview() {
 // Under a TIFF format with OptiSave: how large the frame shown would be written (asked once per frame: the first
 // answer measures the frame's sharpness from the pass, seconds).
 const savings = new Map();
+// Under a format with a size of the person's own: the pixels of the frame shown, and the print they are for
+async function drawSized() {
+  const n = shownFrame(), list = targets(), lines = [...$("ex-targets").querySelectorAll(".sized")];
+  await Promise.all(lines.map(async (el, i) => {
+    const t = list[i], asked = t && n ? new URLSearchParams({ format: t.format, ...sizing(t) }).toString() : "";
+    if (!asked.includes("resize")) { el.textContent = ""; return; }
+    const o = await fetch(`/api/frame/${n}/resized?${asked}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (n !== shownFrame() || !el.isConnected) return;
+    const f = scan?.frames.find((x) => x.number === n), cm = (px, dpi) => (px / dpi * 2.54).toFixed(1), at = t.resize === "print" ? t.resizeTo : 300;
+    el.textContent = !o ? "" : `Frame ${f?.label ?? n}: ${o.size[0]} × ${o.size[1]} pixels, ${cm(o.size[0], at)} × ${cm(o.size[1], at)} cm printed at ${at} dpi`
+      + (o.scale > 1.001 ? `. Enlarged to ${Math.round(100 * o.scale)} % of the scan: no more detail` : "");
+  }));
+}
 async function drawSaving() {
+  drawSized();
   const n = shownFrame(), key = scan ? `${scan.name}/${n}` : "";
   const lines = [...$("ex-targets").querySelectorAll(".saving")], list = targets();
-  lines.forEach((el, i) => { if (!(n && isTiff(list[i] || {}) && list[i].optisave)) el.textContent = ""; });
-  if (!n || !list.some((t) => isTiff(t) && t.optisave)) return;
+  lines.forEach((el, i) => { if (!(n && isTiff(list[i] || {}) && list[i].optisave && !list[i].resize)) el.textContent = ""; });
+  if (!n || !list.some((t) => isTiff(t) && t.optisave && !t.resize)) return;
   if (!savings.has(key)) savings.set(key, fetch(`/api/frame/${n}/optisave`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   const o = await savings.get(key), f = scan?.frames.find((x) => x.number === n);
   if (n !== shownFrame() || !f) return;
   const text = !o ? "" : o.scale < 1 ? `Frame ${f.label ?? n}: ${Math.round(100 * o.scale)} % of the size, ${o.dpi} dpi (${o.why}); the file about ${Math.round(100 * o.scale * o.scale)} % as large`
     : `Frame ${f.label ?? n}: full size (${o.why})`;
-  [...$("ex-targets").querySelectorAll(".saving")].forEach((el, i) => { const t = targets()[i]; el.textContent = t && isTiff(t) && t.optisave ? text : ""; });
+  [...$("ex-targets").querySelectorAll(".saving")].forEach((el, i) => { const t = targets()[i]; el.textContent = t && isTiff(t) && t.optisave && !t.resize ? text : ""; });
 }
 $("ex-preview-img").onclick = (e) => {
   zoomed = !zoomed;

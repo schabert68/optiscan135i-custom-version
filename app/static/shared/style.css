@@ -109,6 +109,10 @@ h3 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: u
 #ex-project { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--line); }  /* apart from the export: it deletes the scan */
 #ex-project:has(#ex-delete[hidden]) { display: none; }
 .ex-target .lab { flex: none; width: 52px; color: var(--dim); font-size: 11px; }  /* what the row sets */
+.ex-target .sized { font-size: 11px; color: var(--dim); margin: 0 0 4px; }
+.ex-target .sized:empty { display: none; }
+.ex-target .paper[hidden] { display: none; }
+.ex-target .resize-to { width: 72px; }
 .ex-target .saving { font-size: 11px; color: var(--dim); margin: 0 0 4px; }
 .ex-target .saving:empty { display: none; }
 .ex-target .about { font-size: 11px; color: var(--dim); margin: 0 0 4px; }

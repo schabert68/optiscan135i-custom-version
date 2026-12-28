@@ -419,6 +419,8 @@ What it was compared with, on the author's own edits (read only):
 - Stop, under the bar (`POST /api/export/stop`, issue 47): the export ends at its next step (a block of rows, a piece of the dust repair, a
   file). Files that are whole stay, what was begun is removed. The bar and Stop are of the export that runs, also when another
   scan was opened meanwhile (`exports.at_work`).
+- Size of a TIFF or JPEG (`resize`, `resize_to`, `paper` of `exports.export_options`): dpi of the film, pixels of the longer side, or a
+  print. `Exports.resized` works it out, `GET /api/frame/N/resized` tells the page. The dust repair goes in before; OptiSave is put aside.
 - An export never writes over an earlier one: with `frame-1.tif` in the folder the next is `frame-1-v2.tif`, then `-v3`
   (`Exports.unused`, 2026-12-24).
 - The panel is three steps: the frames, the formats (each with its folder and options), Export.
