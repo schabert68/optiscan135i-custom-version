@@ -138,6 +138,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_135i_units.py` | A 135i whose sensor pins read otherwise: the same sequences, and refusals |
 | `test_driver135i.py` | The editor's driver for a 135i on a made-up scanner: previews, frames, infrared, stops |
 | `test_bothrows.py` | The whole strip at 7200 on a 135i against a recording, and its two rows joined |
+| `test_wholemore.py` | What follows the whole strip at 7200 on a 135i: a second scan, the infrared pass |
 | `test_of135i.py` | The 135i from the command line: state read, what is refused, the log of every transfer |
 | `test_of8200i.py` | The 8200i's scans are those of VueScan in an owner's recordings, transfer for transfer |
 | `test_of8300i.py` | The 8300i's registers, codes and motor tables against an owner's numbers, and its driver |
@@ -172,6 +173,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_dust_speed.py` | The Dust tab does not wait for work nobody asked for, and the repair is unchanged |
 | `test_dustexport.py` | The dust repair in the export; files without marks are unchanged |
 | `test_exportopts.py` | Fit and margin of the Instagram export, the preview and the progress of an export |
+| `test_finish.py` | Straighten, crop, file names, photo details, the contact sheet |
 | `test_faults.py` | A lost USB connection, a full disk or a bug in the middle of work |
 | `test_frames8200i.py` | Frames of an 8200i are added to the film's `pass.raw` one by one |
 | `test_frames_kept.py` | Frames read whole survive a stop; cut windows and dust marks follow when frames are added |
@@ -220,6 +222,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
 | `test_merge.py` | Merging passes of different exposures |
+| `test_twice.py` | Two scans of the same strip made into one |
 | `test_meter.py` | The measurement of a prescan and the plan of exposures |
 | `test_noise.py` | The signal-to-noise figure of a frame |
 | `test_positive.py` | The last steps of `tools/passes/positive.py` |

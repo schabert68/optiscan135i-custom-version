@@ -6,9 +6,17 @@ Settings › General › About and in `optiscan --version`.
 ## Unreleased
 
 - **OpticFilm 135i: above 3600 dpi.** Scan has "Whole strip, high resolution": the whole holder at 7200 dpi with both rows of the sensor, the
-  highest the scanner has, for files at any resolution from 3600 to 7200. Straight after Connect, before a Preview; about ten minutes, no
-  infrared, 9 GB of room while it is made. The commands are those of the vendor's scan as recorded, which ran on an owner's 135i from the command
-  line; from the application it has not run on a scanner yet.
+  highest the scanner has, for files at any resolution from 3600 to 7200. Straight after Connect, before a Preview; about ten minutes, 9 GB of room
+  while it is made. The commands are those of the vendor's scan as recorded; from the application it ran on an owner's 135i on 2026-12-29, at 4500.
+- **Dust from the infrared for that scan.** A box, off at first: after the scan a pass by the infrared light alone, on the way back from the far
+  end as for the frames, laid on the scan by the dust both show. Dust then marks the frames by itself. Two to three minutes more. Its commands
+  ran on a 135i after scans at 3600; after one at 7200 not yet.
+- **The strip scanned twice.** A box, off at first: the scan at 7200 once more, and the two made into one, laid on each other by the grain of the
+  film. A third less noise, as from twice the exposure, with no setting of the scanner that has not run. Not tried on a scanner yet.
+- **Straighten and crop.** Export turns a frame by up to 15 degrees and cuts it to a shape (3:2, A paper, 4:3, 5:4, 7:5, 16:9, square). Done last: Edit and Dust show the whole frame.
+- **Photo details.** Caption, date, film, camera, lens, place, photographer, copyright and keywords go into every TIFF and JPEG (EXIF and XMP).
+- **File names of your own**, from those details and the number of the frame, and **a contact sheet** of the ticked frames, A4 or A3.
+- **Looks.** Edit keeps the corrections of a frame under a name, for frames of any strip.
 - **A size of your own for a TIFF or a JPEG.** Export has a Size for each format: Full size, Custom dpi, Long side in pixels, or Print
   size (A5 to A2, A3+) at the dpi of the print. The line under it says how many pixels and centimetres that gives, and when the
   frame would be enlarged. The scan itself is made as before. A print-size file is marked with the dpi of the print, so it opens at its size on paper.

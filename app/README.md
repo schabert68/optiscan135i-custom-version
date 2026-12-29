@@ -51,6 +51,7 @@ A layer imports from itself and from the layers to its right, not from the left.
 |---|---|
 | `scanner.py` | `Station`: one driver, one worker thread, one scanner job at a time; the page reads its `snapshot()`. Also `SCANS` (the scans folder) and the choices kept in `editor.json`. |
 | `framesjob.py` | `FramesJob`: the frames and passes of a scan of frames, what the page sees while it runs, and `put_together` into one `pass.raw`. Used by `scanner.py`. |
+| `wholeinfrared.py` | The infrared pass after a 135i's whole scan at 7200, and its picture laid on the scan. Used by `scanner.py`. |
 | `joins.py` | Works on the files after the passes: joins a frame's passes, places frames on the strip, carries cut, settings and dust marks from the scan before. Used here and by `scans/`. |
 | `livepicture.py` | `LivePicture`, the part of `Station` that turns the data of a running pass into the rows and crops the page draws. |
 | `later.py` | Brings changes made on the scan on screen into the next scan of the same film, made meanwhile. Used by `scanner.py` and `scans/room.py`. |
@@ -63,6 +64,7 @@ A layer imports from itself and from the layers to its right, not from the left.
 |---|---|
 | `openscan.py` | `Scan`: the open scan. Reads `pass.raw`, finds and develops the frames, keeps their settings, turns and cut, and caches the pictures. |
 | `exports.py` | `Exports`, the part of `Scan` that writes the frames at full size in each format, one export at a time, with progress and a preview. |
+| `finish.py` | What is done to a frame last: straightened, cut to a shape, the details of the photograph, the names of the files, the contact sheet. Used by `exports.py`. |
 | `dust.py` | Dust and scratches: the marks (by hand or from infrared), their repair (by LaMa, a neural network, where the film is not even), the `/api/dust/` requests. Exports get the same repair. |
 | `projects.py` | The list of scans and their names and sizes, deleting one, and the check for links in a folder. Used by `server.py`, `openscan.py` and `room.py`. |
 | `room.py` | Free room on the disk, and finding and removing scans whose frames all lie in a newer scan. Used by `server.py`. |
@@ -128,6 +130,7 @@ server and read by `shared/prefs.js`.
 | File | What it does |
 |---|---|
 | `export.js` | Which frames go out, the formats and their folders, the preview, progress and Stop, deleting the scan's folder, the question when the application closes. |
+| `finish.js` | Straighten and crop, the photo details, the file names and the contact sheet, in the same window. |
 
 ### shared/
 

@@ -647,9 +647,9 @@ function buildControls() {
     undo = { kind: "copy", before, frame: state.frame };
     updateUi();
   };
-  buildLooks();
   buildCanvasInput();
   buildKeys();
+  buildLooks();
   window.addEventListener("blur", () => { held = null; setBefore(false); });
   window.addEventListener("resize", () => {  // tabs.js sends it too, when a window of the editor is shown
     resize();
