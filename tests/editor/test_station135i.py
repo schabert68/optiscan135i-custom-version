@@ -679,7 +679,7 @@ class AfterTheWholeStrip(Rounds):
 
         station = scanner.Station(lambda report: simulated.SimulatedDriver135i(self.folder / "none.raw", report, 0.01, 0.01), self.folder / "scans")
         station._driver = d = mock.Mock(by_hand=False, cancelled=False)
-        station._driver.name, station._status = "OpticFilm 135i", {"model": "OpticFilm 135i"}
+        station._driver.name, station._status = "OpticFilm 135i", {"usb": {"model": "OpticFilm 135i"}}
         station._connected = True
         out = self.folder / "scans" / "s"
         out.mkdir(parents=True, exist_ok=True)
