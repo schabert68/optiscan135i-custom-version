@@ -124,6 +124,13 @@ PREVIEW_MARGIN = 32  # lines of the preview before and after a frame's window (t
 # exposure 1, twelve times as quick as a pass at 3600 and exposure 1 (from_where); one shorter than this many lines
 # of 3600 dpi goes into the pass of the frame next to it instead, as the margins between frames next to each other.
 CROSS_LEAST = 600
+# Between two frames next to each other by number more than this is crossed too, lines of 3600 dpi between what the two
+# passes take: the bar between two mounts of the slide holder is 28 mm of plastic and was scanned like film (a third of
+# every scan of slides). The frames of a strip lie 2 mm apart and meet half way as ever.
+MEET_MOST = 1400
+# Lines more on the side of such a gap: where the holder stands after a crossing is reckoned (`ahead_of`), measured for two
+# in a row, and four slides take three each way.
+CROSS_ROOM = 200
 
 
 PREVIEW_LATE = (4.9, 0.115)  # lines of 300 dpi: measured, see preview_start
@@ -234,6 +241,13 @@ def neighbours(frames) -> list:
             for k in range(len(frames) - 1)]
 
 
+def meeting(frames) -> list:
+    """As `neighbours`, without those that have more than MEET_MOST lines between them: these are one run still, but what
+    lies between them is crossed and not scanned."""
+    return [near and b["first_line"] - (a["first_line"] + a["lines"]) <= MEET_MOST
+            for near, a, b in zip(neighbours(frames), frames, frames[1:])]
+
+
 def frame_runs(frames, joined=None) -> list:
     """`frames` (their places from 0) in runs: neighbours (`joined`, else `neighbours`) with as many exposures each.
     The passes weave back and forth over one run, then go on to the next: the holder crosses a run again only to get
@@ -292,7 +306,8 @@ def frame_bounds(frames, origin: int, early=0) -> list:
     """[first line, end] of the one stretch every pass of each of `frames` ("first_line", "lines", "sweep",
     "number") covers, in lines of 3600 dpi: its lines sent `early` lines early; frames next to each other by
     "number", or closer than CROSS_LEAST lines, meet half way between them. `early` may be one number, or for every
-    frame the least and the most its passes need (from_where): the stretch then covers both. Every bound lies a whole number of lines
+    frame the least and the most its passes need (from_where): the stretch then covers both. Neighbours far apart (`meeting`) do not
+    meet. Every bound lies a whole number of lines
     of 300 dpi from line `origin` (where the holder stands, or where it starts), within the lines a pass may have."""
     per, end = 3600 // PREVIEW_DPI, session.pass_lines(3600)
     spans = [(f["first_line"], f["first_line"] + f["lines"]) for f in frames]
@@ -302,7 +317,8 @@ def frame_bounds(frames, origin: int, early=0) -> list:
         if not f["sweep"]:
             raise ValueError("frame %d has no exposure" % number)
     n = len(frames)
-    joined = neighbours(frames)
+    joined = meeting(frames)
+    apart = [near and not meet for near, meet in zip(neighbours(frames), joined)]
 
     def down(line: int) -> int:
         """`line` on the grid of whole lines of 300 dpi from `origin`, at or before it."""
@@ -317,8 +333,8 @@ def frame_bounds(frames, origin: int, early=0) -> list:
     for k in range(n):
         # two frames that meet: half way, by the mean of what their passes need
         between = lambda a, b: down((spans[a][1] + spans[b][0]) // 2 - (sum(each[a]) + sum(each[b])) // 4)
-        lo = between(k - 1, k) if k and joined[k - 1] else down(spans[k][0] - each[k][1])
-        hi = between(k, k + 1) if k + 1 < n and joined[k] else up(spans[k][1] - each[k][0])
+        lo = between(k - 1, k) if k and joined[k - 1] else down(spans[k][0] - each[k][1] - (CROSS_ROOM if any(apart) else 0))
+        hi = between(k, k + 1) if k + 1 < n and joined[k] else up(spans[k][1] - each[k][0] + (CROSS_ROOM if any(apart) else 0))
         bounds.append([max(least, lo), min(most, hi)])
     if any(hi <= lo for lo, hi in bounds):
         raise ValueError("a frame's pass cannot lie within lines %d to %d" % (LEAST_FIRST_LINE, end))

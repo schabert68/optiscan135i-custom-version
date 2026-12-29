@@ -380,6 +380,49 @@ class Plan(unittest.TestCase):
             self.assertEqual(out.stat().st_size - 16 * 10 * 6, len(tiff.header(16, 10, 3600)))  # 40 lines less the 24 of the colour rows
 
 
+class BetweenSlides(unittest.TestCase):
+    """The plastic between two mounts of the slide holder is crossed at 300 dpi, not scanned (asked by an owner, 2026-12-29)."""
+
+    @staticmethod
+    def frames(starts, sweeps, length=4920):
+        return [{"number": n, "first_line": a - 200, "lines": length + 430, "sweep": s, "cut": [a, a + length, 1035, 4295]}
+                for n, (a, s) in enumerate(zip(starts, sweeps), 1)]
+
+    def plans(self, chosen):
+        for infrared in (None, 1800):
+            for forward in (False, True):
+                yield framescan.from_where(chosen, framescan.far_end(), stay=True, infrared=infrared, forward=forward)
+
+    def test_slides_are_scanned_without_what_lies_between_them(self):
+        for sweeps in ([[5.9], [3.5], [7.6], [8]], [[2, 6], [3.5], [7.6], [2, 8]]):
+            chosen = self.frames((3573, 12513, 21453, 30393), sweeps)
+            for plan in self.plans(chosen):
+                self.assertTrue(framescan.within_the_pass(plan))
+                for p, ahead in zip(plan, framescan.ahead_of(plan)):
+                    if p["pass_of_frame"] < 0 and not p.get("infrared"):
+                        self.assertEqual((p["dpi"], p["exposure"]), (300, 1))
+                        continue
+                    span = p["lines"] * (3600 // p.get("dpi", 3600))
+                    first = p["first_line"] - (span if p.get("reverse") else 0) + ahead
+                    a, b = framescan.cut_lines(chosen[p["frame"] - 1])
+                    self.assertLessEqual(first, a - 150)
+                    self.assertGreaterEqual(first + span, b + 150)
+                    self.assertLess(span, 4920 + 1900)
+
+    def test_every_pass_begins_where_the_one_before_stopped(self):
+        for plan in self.plans(self.frames((3573, 12513, 21453, 30393), [[4]] * 4)):
+            at = plan[0]["first_line"]
+            for p in plan:
+                self.assertEqual(p["first_line"], at)
+                span = p["lines"] * (3600 // p.get("dpi", 3600))
+                at += -span if p.get("reverse") else span
+
+    def test_the_frames_of_a_strip_still_meet_half_way(self):
+        chosen = self.frames([3545 + 5376 * i for i in range(6)], [[4]] * 6, 5116)
+        self.assertEqual(framescan.meeting(chosen), [True] * 5)
+        plan = framescan.from_where(chosen, framescan.far_end(), stay=True)
+        self.assertLessEqual(sum(1 for p in plan if p.get("crossing")), 1)  # at most from the far end to the last frame
+
 if __name__ == "__main__":
     unittest.main()
 

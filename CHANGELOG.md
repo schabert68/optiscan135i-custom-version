@@ -15,7 +15,10 @@ Settings › General › About and in `optiscan --version`.
   film. A third less noise, as from twice the exposure, with no setting of the scanner that has not run. Not tried on a scanner yet.
 - **Mounted slides are found whole.** Of slides with a dark foreground only the bright part, the sky, was taken for the width of the film: every frame
   was cut to it, and the first slide was scanned from 40 mm on, a third of the way into the picture. A mounted slide is also no longer divided in
-  two at a bright place. Found on an owner's 135i on 2026-12-29.
+  two at a bright place. A slide too dark to be seen in the preview, or seen in part, is put at its place in the holder and scanned with the others;
+  it was left out before. An empty place stays out. Found on an owner's 135i on 2026-12-29.
+- **Slides are scanned a quarter quicker.** What lies between two mounts is passed over at 300 dpi and no longer scanned like film. Film strips are
+  scanned as before.
 - **The strip on top.** In Scan the strip lies along the top and the large picture under it, both with the film from left to right, so a landscape
   frame stands upright while it is scanned. The button "Strip on top" puts the strip back at the left, as it was; the choice is remembered.
   Cut has the same: the strip with its boxes along the top, the chosen frame under it. A film put in the other way round is turned so that its
