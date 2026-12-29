@@ -223,6 +223,19 @@ class Drawn(unittest.TestCase):
         found = framefind.find(a_map(mounts, holes=1), negative=False)
         self.assertEqual((found.holder, found.holes, len(found.frames)), (framefind.SLIDES, 1, 4))
 
+    def test_a_first_slide_with_light_at_its_edges_is_not_cut_off_at_the_reach_of_the_tab(self):
+        """Light beside the first slide was taken for the tab, whose search ends 40 mm into the pass (2026-12-29)."""
+        mounts = [(25 + i * 63.0, 25 + i * 63.0 + 34.5, BASE * 0.6) for i in range(4)]
+        m = a_map(mounts, holes=1)
+        a, b, _ = mounts[0]  # its mount sits a little to one side
+        m[round(a * MM) : round(b * MM), round(31.2 * ACROSS) : round(33.5 * ACROSS)] = BASE * 0.4
+        for negative in (True, False):
+            found = framefind.find(m, negative=negative)
+            self.assertEqual((found.holder, found.holes, len(found.frames)), (framefind.SLIDES, 1, 4))
+            for f, (a, b, _) in zip(found.frames, mounts):
+                self.assertAlmostEqual(f.first / MM, a, delta=0.3)
+                self.assertAlmostEqual(f.last / MM, b, delta=0.3)
+
     def test_wide_spaced_openings_without_a_tab_are_taken_for_slides_with_little_confidence(self):
         mounts = [(30 + i * 52.0, 30 + i * 52.0 + 34.5, BASE * 0.3) for i in range(4)]
         found = framefind.find(a_map(mounts, holes=None), negative=False)
@@ -255,6 +268,42 @@ def a_pass(windows, dpi=300):
         for c in range(3):
             data[a + lag[c] : b + lag[c], frames.ACROSS[0] : frames.ACROSS[1], c] = film
     return frames.words(data.tobytes())
+
+
+def slides(which=range(4), first=25.0, dark=250):
+    """Samples of a preview of mounted slides, landscapes at dusk: a bright sky on one side, and a foreground hardly
+    brighter than the holder with some lighter places in it (an owner's four, 2026-12-29)."""
+    rng, mm = np.random.default_rng(5), 300 / 25.4
+    data = np.full((session.pass_lines(300), frames.WIDTH, 3), 60, dtype="<u2")
+    data[: round(5 * mm)] = 65535
+    data[: round(14 * mm), :420] = 65535
+    data[round(7 * mm) : round(12 * mm), 2300:2900] = 65535
+    lag = frames.shift(300)
+    for i in which:
+        a, n = round((first + 63 * i) * mm), round(34.7 * mm)
+        film = dark * rng.uniform(0.7, 1.2, (n, 3260))
+        film[rng.random((n, 3260 // 20)).repeat(20, 1) < 0.3] *= 6
+        film[:, 1900:] = 9000 * rng.uniform(0.6, 1.0, (n, 1360))
+        for c in range(3):
+            data[a + lag[c] : a + lag[c] + n, 1035:4295, c] = film
+    return frames.words(data.tobytes())
+
+
+class Slides(unittest.TestCase):
+    def test_slides_with_a_dark_foreground_are_found_whole(self):
+        """The sky alone was taken for the width of the film: every frame was cut to it, and the first one began where the
+        search for the tab ends, 40 mm into the pass."""
+        for which in (range(4), (0,), (1,), (2, 3)):
+            samples = slides(which)
+            for holder in ("slides", "auto"):
+                windows, about = framefind.frame_windows(samples, 300, holder=holder)
+                with self.subTest(which=list(which), holder=holder):
+                    self.assertEqual((len(windows), about["holder"]), (len(which), framefind.SLIDES))
+                    for i, (x0, x1, y0, y1) in zip(which, windows):
+                        self.assertAlmostEqual(x0 * 25.4 / 300, 25 + 63 * i, delta=0.4)
+                        self.assertAlmostEqual(x1 * 25.4 / 300, 25 + 63 * i + 34.7, delta=0.4)
+                        self.assertAlmostEqual(y0, 1035, delta=40)
+                        self.assertAlmostEqual(y1, 4295, delta=40)
 
 
 class APass(unittest.TestCase):

@@ -13,6 +13,9 @@ Settings › General › About and in `optiscan --version`.
   ran on a 135i after scans at 3600; after one at 7200 not yet.
 - **The strip scanned twice.** A box, off at first: the scan at 7200 once more, and the two made into one, laid on each other by the grain of the
   film. A third less noise, as from twice the exposure, with no setting of the scanner that has not run. Not tried on a scanner yet.
+- **Mounted slides are found whole.** Of slides with a dark foreground only the bright part, the sky, was taken for the width of the film: every frame
+  was cut to it, and the first slide was scanned from 40 mm on, a third of the way into the picture. A mounted slide is also no longer divided in
+  two at a bright place. Found on an owner's 135i on 2026-12-29.
 - **The strip on top.** In Scan the strip lies along the top and the large picture under it, both with the film from left to right, so a landscape
   frame stands upright while it is scanned. The button "Strip on top" puts the strip back at the left, as it was; the choice is remembered.
   Cut has the same: the strip with its boxes along the top, the chosen frame under it. A film put in the other way round is turned so that its
