@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from app.scans import dust
+from app.scans import dust, finish
 from app.system import jsonfile
 from optiscan.core import dng
 from optiscan.picture import chain, develop, negative
@@ -148,7 +148,7 @@ class Exports:
         """How large frame n is written at the size the person chose (`t`: "resize", "resize_to", "paper" of export_options):
         {"scale" (above 1: enlarged, which adds no detail), "dpi" (of the file: of the paper for a print, so that it opens at
         its printed size, else of the film), "size" (width, height)}."""
-        width, height = self.final_size(n, self.settings(n)["rotation"])
+        width, height = self.finished_size(n, self.settings(n)["rotation"])
         pitch, to = develop.pitch_dpi(self.dpi, self.width), t["resize_to"]
         if t["resize"] == "dpi":
             scale = to / pitch
@@ -160,9 +160,23 @@ class Exports:
         return {"scale": scale, "dpi": to if t["resize"] == "print" else max(1, round(pitch * scale)), "size": list(develop.scaled_size(width, height, scale))}
 
     def final_size(self, n: int, rotation: int) -> tuple[int, int]:
-        """(width, height) of frame n as exported."""
+        """(width, height) of frame n as it is developed: the whole window (finished_size: as it is written)."""
         rows, cols = develop.frame_size(self.windows[n - 1], self.dpi, self.width)
         return (cols, rows) if rotation % 180 == 0 else (rows, cols)
+
+    def finish(self) -> dict:
+        """The strip's details and what is done to each frame at the end (app/scans/finish.py)."""
+        return finish.read(self.dir, self.windows)
+
+    def finished_size(self, n: int, rotation: int) -> tuple[int, int]:
+        """(width, height) of frame n straightened and cut to its shape, as its file has it at full size."""
+        return finish.size_of(*self.final_size(n, rotation), self.finish()["frames"].get(n, {}))
+
+    def file_words(self, n: int, kept: dict) -> dict:
+        """What the words of a pattern of file names stand for, for frame n; `kept`: finish()."""
+        about = finish.details(kept["roll"], kept["frames"].get(n, {}))
+        return {"name": kept["roll"].get("name"), "scan": self.dir.name, "frame": self.labels[n - 1] if n <= len(self.labels) else n,
+                "film": about.get("film"), "camera": about.get("camera"), "date": about.get("date")}
 
     def export(self, numbers: list[int], fmt: str = "tiff", border: str = "white", into: Path | None = None,
                fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False, **resize) -> list[str] | None:
@@ -181,14 +195,15 @@ class Exports:
             self.export_note = done[0]["note"]
         return done[0]["files"]
 
-    def export_many(self, numbers: list[int], targets: list[dict]) -> list[dict] | None:
+    def export_many(self, numbers: list[int], targets: list[dict], names: str = "") -> list[dict] | None:
         """The frames in every target at once: a target is the options of one format ({"format", "border", "fit",
         "margin", "margin_colour", "optisave", "resize"...} as export_options gives them, and "into", see `export`). Each frame is
         developed once for all the formats of one colour space (sRGB TIFF, JPEG and Instagram are one 16-bit frame
         written three ways), and for the two spaces together the frame is rendered once and burned twice: the files
         are those of one export per format, byte for byte. The dust repair is laid in once per space, before any
         file of it is written. Returns for each target {"format", "files", and "note", "optisave" when there is
-        something to say}; None when another export is running. export_state follows the rows of the frame. An export
+        something to say}; None when another export is running. `names`: a pattern of the file names (finish.file_name).
+        What finish.json holds of a frame is done last: straightened, cut, the details written in. export_state follows the rows of the frame. An export
         that was stopped (stop_export) returns what it had written, and export_stopped says so."""
         if not self.export_lock.acquire(blocking=False):
             return None
@@ -236,14 +251,20 @@ class Exports:
                                                share=max(self.export_state["share"], lo + (hi - lo) * done / max(1, total)))
 
             def work(samples, data):
-                pitch = develop.pitch_dpi(self.dpi, data.shape[1])
+                pitch, kept = develop.pitch_dpi(self.dpi, data.shape[1]), self.finish()
                 for i, n in enumerate(numbers, 1):
                     go_on()
                     own = self.settings(n)  # read once: an edit made while the frame is written does not part the picture from its key
                     s = self.look(own)
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     window = self.windows[n - 1]
-                    path = {id(j): self.unused(j["folder"] / f"{j['stem']}-{label}.{j['ext']}") for j in jobs}
+                    end = kept["frames"].get(n, {})
+                    about = finish.details(kept["roll"], end)
+                    made = finish.words_for(about, tiff.made_by(self.scanner_name()))
+                    packet, taken = finish.xmp(about), finish.exif_date(about["date"]) if about.get("date") else None
+                    more = {"words": made, "taken": taken, "xmp": packet} if about else {}  # none: the files are as they always were
+                    named = finish.file_name(names, self.file_words(n, kept)) if names else None
+                    path = {id(j): self.unused(j["folder"] / ((named or f"{j['stem']}-{label}") + "." + j["ext"])) for j in jobs}
                     begun[:] = path.values()
 
                     def done(job, p):
@@ -258,13 +279,13 @@ class Exports:
                             out = develop.reduced(words, scale) if scale != 1 else words
                             height, width = out.shape[:2]
                             tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
-                                       dots, None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name()))
+                                       dots, None, develop.tiff_profile(job["space"]), made, packet)
                             saved(job, scale, (width, height))
                         elif fmt == "jpeg":
-                            develop.save_jpeg(develop.to_8bit(develop.reduced(words, scale) if scale != 1 else words), p, 95, dots, self.scanner_name())
+                            develop.save_jpeg(develop.to_8bit(develop.reduced(words, scale) if scale != 1 else words), p, 95, dots, self.scanner_name(), **more)
                         else:
                             o = job["options"]
-                            develop.save_jpeg(develop.instagram_image(words, o.get("border", "white"), o.get("fit"), o.get("margin", 0), o.get("margin_colour", "white")), p, 92, scanner=self.scanner_name())
+                            develop.save_jpeg(develop.instagram_image(words, o.get("border", "white"), o.get("fit"), o.get("margin", 0), o.get("margin_colour", "white")), p, 92, scanner=self.scanner_name(), **more)
                         done(job, p)
 
                     def saved(job, scale, size):
@@ -287,7 +308,7 @@ class Exports:
                         # the rows fill the bar of the frame up to here; a repair still to be made takes far longer than they do
                         top = EXPORT_ROWS_MENDING if touch[spaces[0]] and self._to_mend(n, s) else EXPORT_ROWS
                         args = (data, window, self.dpi, self.mirror, self.gains, self.numbers, n, s)
-                    if len(dev) == 1 and dev[0]["ext"] == "tif":  # one TIFF: written from the blocks, the frame held once
+                    if len(dev) == 1 and dev[0]["ext"] == "tif" and not finish.alters(end) and not about:  # one TIFF: written from the blocks, the frame held once
                         job, sp = dev[0], spaces[0]
                         scale = job["sizes"].get(n, {}).get("scale", 1.0)
                         size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, tag=job["sizes"].get(n, {}).get("dpi"), progress=rows(0.0, top), scanner=self.scanner_name())
@@ -298,6 +319,7 @@ class Exports:
                         words = develop.developed(*args, grain, space=sp, progress=rows(0.0, top))
                         if touch[sp]:  # at 16 bit, before the picture is made smaller or rounded
                             touch[sp](words)
+                        words = finish.finished(words, end)
                         for job in dev:
                             put(job, words)
                     elif dev:  # both spaces: the burn is all that differs, so the frame is rendered once (in float) and burned twice
@@ -309,6 +331,7 @@ class Exports:
                             words = np.ascontiguousarray(develop.orient(words, self.mirror, s["rotation"]))
                             if touch[sp]:
                                 touch[sp](words)
+                            words = finish.finished(words, end)
                             for job in dev:
                                 if job["space"] == sp:
                                     put(job, words)
@@ -399,10 +422,10 @@ class Exports:
         return state
 
     def preview(self, n: int, fmt: str, border: str = "white", fit: str | None = None, margin: float = 0, margin_colour: str = "white",
-                size: int = PREVIEW) -> tuple[bytes, str | None]:
+                size: int = PREVIEW, end: dict | None = None) -> tuple[bytes, str | None]:
         """What the export would write for frame n, as a JPEG whose longest side is at most `size` pixels (0: the frame at
         its full size, which takes seconds), made from a reduced render (never the full develop: no detail settings); the
-        other formats give the reduced frame as is. The kept patch of the
+        other formats give the reduced frame as is. `end`: the frame is straightened and cut so (finish.finished). The kept patch of the
         dust repair is put in when there is one for the frame as it is now, and never made here. Returns the JPEG and
         what is known of the dust: "repaired", "marks" (marked, no current patch) or None."""
         d = self.density[n]
@@ -419,6 +442,7 @@ class Exports:
                 h, w = rgb.shape[:2]
                 rgb[p["rows"].astype(np.int64) * h // H, p["cols"].astype(np.int64) * w // W] = np.round(p["words"] / 257.0).astype(np.uint8)
                 state = "repaired"
+        rgb = finish.finished(rgb, end or {})
         if fmt == "instagram":
             out = develop.instagram_image(rgb.astype(np.uint16) * 257, border, fit, margin, margin_colour)
             h, w = out.shape[:2]
@@ -427,6 +451,27 @@ class Exports:
                 out = np.asarray(Image.fromarray(out).resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS))
             rgb = out
         return develop.page_picture(rgb, quality=88), state
+
+    def contact_sheet(self, numbers: list[int], into: Path | None = None, paper: str = "a4", black: bool = False) -> str:
+        """One page of the frames as they are exported, with their numbers and captions, the strip's name and details above: a
+        JPEG at 300 dpi in <scan dir>/export, or in `into`. Returns the file as `export` names its files."""
+        kept, pictures = self.finish(), []
+        roll = kept["roll"]
+        for n in numbers:
+            end = kept["frames"].get(n, {})
+            with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1400, end=end)[0])) as one:
+                words = [str(self.file_words(n, kept)["frame"]), end.get("caption", "")]
+                pictures.append((one.convert("RGB"), "   ".join(w for w in words if w)))
+        line = "   \u00b7   ".join(roll[k] for k in ("film", "camera", "lens", "date", "place", "author") if roll.get(k))
+        page = finish.sheet(pictures, roll.get("name") or self.dir.name, line, paper, black)
+        folder = into if into is not None else self.dir / "export"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = finish.plain(roll.get("name") or "") or (self.dir.name if into is not None else "")
+        while len(stem.encode()) > finish.NAME_BYTES - 20:
+            stem = stem[:-1]
+        path = self.unused(folder / f"{(stem.strip(' ._-') + '-') if stem.strip(' ._-') else ''}contact-sheet.jpg")
+        develop.save_jpeg(np.asarray(page), path, 92, 300)
+        return str(path.relative_to(self.dir)) if path.is_relative_to(self.dir) else str(path)
 
     def _dust(self, n: int, s: dict, grain, label, space: str, data):
         """What puts the dust repair (app/scans/dust.py) into the developed frame n just before it is written:

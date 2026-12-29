@@ -5,6 +5,7 @@
 // choices of the page (prefs.js, key "export"); the frames ticked are kept for the scan open now. The Export button of the Edit window writes the targets for its frame.
 import { lastPart } from "../shared/paths.js";
 import { pref, setPref } from "../shared/prefs.js";
+import * as finish from "./finish.js";
 
 const $ = (id) => document.getElementById(id);
 // DNG first: the format of a first start and of "+ Format" (the author's choice, 2026-12-12)
@@ -179,12 +180,14 @@ async function drawPreview() {
   const box = $("ex-preview"), pane = $("ex-preview-box"), list = targets(), n = shownFrame(), t = list[focus] || list[0];
   box.hidden = !n || !t;
   if (box.hidden) return;
+  finish.drawSize();
   drawSaving();
   const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, want = `${key}|${JSON.stringify({ ...options(t), optisave: 0, resize: 0, resize_to: 0, paper: 0 })}`;
   if (previewOf !== key) {  // another frame: its small picture until the renders come
     previewOf = key;
     drawn = "";
     setPicture(`/api/frame/${n}/thumb.jpg?v=${scan.at}`);
+    finish.shown(0);  // the small picture is the frame as it lies
   }
   const again = drawn === want;
   if (!again) box.classList.remove("zoom");
@@ -202,6 +205,7 @@ async function drawPreview() {
       const url = URL.createObjectURL(await r.blob());
       if (seq !== previewSeq) { URL.revokeObjectURL(url); return; }
       setPicture(url, true);
+      finish.shown();
       drawn = want;
       if (!size) {  // the full size: shown pixel for pixel, the place clicked in the middle
         await $("ex-preview-img").decode().catch(() => {});
@@ -262,6 +266,7 @@ let waiting = 0;
 async function loadFrames() {
   clearTimeout(waiting);
   await window.optiscanSave?.();  // a correction made a moment ago: the pictures here are made from what is saved
+  await finish.flush();
   const r = await fetch("/api/scan");
   const s = r.ok ? await r.json() : null;
   if (s && !s.ready && !s.error) {  // cut again, or only just opened: what is shown stays until it is there
@@ -269,12 +274,13 @@ async function loadFrames() {
     waiting = setTimeout(() => { if (shown) loadFrames(); }, 300);
     return;
   }
-  if (!s?.ready) { scan = null; drawFrames(); return; }
+  if (!s?.ready) { scan = null; drawFrames(); finish.load(""); return; }
   const fresh = !scan || scan.name !== s.name || scan.frames.length !== s.frames.length;
   const before = scan && JSON.stringify([scan.at, scan.frames]);
   scan = { name: s.name, path: s.path, wanted: s.wanted_dpi, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
   if (fresh) ticked = new Set(s.frames.map((f) => f.number));
   if (fresh || before !== JSON.stringify([scan.at, scan.frames])) drawFrames();  // the same frames as they were: the row stays as it is
+  finish.load(scan.name);
   schedulePreview(true);
 }
 const cardOf = (n) => $("ex-frames").querySelector(`.ex-card[data-n="${n}"]`);
@@ -282,6 +288,7 @@ function show(n) {
   lastFrame = n;
   for (const c of $("ex-frames").children) c.classList.toggle("shown", +c.dataset.n === n);
   cardOf(n)?.scrollIntoView({ block: "nearest" });
+  finish.drawAll();
   schedulePreview(true);
 }
 function tick(n, on) {
@@ -317,6 +324,7 @@ function count() {
   $("ex-go").disabled = running || !scan || !n;
   $("ex-preview-only").hidden = !scan?.preview;
   if (!scan) $("ex-preview").hidden = true;
+  finish.drawAll();
   $("ex-all").disabled = $("ex-none").disabled = !scan;
 }
 $("ex-all").onclick = () => { for (const f of scan?.frames || []) tick(f.number, true); };
@@ -383,6 +391,7 @@ async function run(numbers) {
   const done = [];
   try {
     await window.optiscanSave?.();
+    await finish.flush();
     const text = `Exporting ${list.map((t) => SHORT[t.format]).join(", ")}`;
     const say = (line) => { note(line); $("saved").textContent = line; };
     say(`${text}…`);
@@ -397,7 +406,7 @@ async function run(numbers) {
       } catch { /* asked again at the next tick */ }
     }, POLL);
     try {
-      const body = { ...(numbers ? { frames: numbers } : {}), targets: list.map((t) => ({ ...options(t), ...(t.folder ? { folder: t.folder } : {}) })) };
+      const body = { ...(numbers ? { frames: numbers } : {}), names: finish.pattern().trim(), targets: list.map((t) => ({ ...options(t), ...(t.folder ? { folder: t.folder } : {}) })) };
       r = await fetch("/api/export", { method: "POST", body: JSON.stringify(body) });
       out = await r.json();
     } finally {
@@ -587,6 +596,9 @@ const look = () => {
 };
 new MutationObserver(look).observe(app, { attributes: true, attributeFilter: ["class"] });
 window.addEventListener("optiscan:opened", () => { if (scan) scan.at = Date.now(); if (shown) loadFrames(); });
+const tickedNow = () => (scan?.frames || []).filter((f) => ticked.has(f.number)).map((f) => f.number);
+finish.begin({ shown: shownFrame, frame: () => scan?.frames.find((f) => f.number === shownFrame()), ticked: tickedNow, note,
+  first: () => targets().find((t) => t.on), format: () => (targets()[focus] || targets()[0])?.format, redraw: () => { drawn = ""; schedulePreview(true); } });
 drawTargets();
 count();
 look();  // the page may open on this window (tabs.js keeps the window of the last visit)

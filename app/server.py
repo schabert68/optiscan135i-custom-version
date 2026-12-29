@@ -33,7 +33,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app.scanning import scanner, simulated  # noqa: E402
-from app.scans import dust, exports, handover, learn, room  # noqa: E402
+from app.scans import dust, exports, finish, handover, learn, room  # noqa: E402
 from app.scans.exports import PREVIEW, export_options  # noqa: E402
 from app.scans.openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402
 from app.scans.projects import delete_project, link_inside, linked, project_info, scan_list  # noqa: E402
@@ -388,6 +388,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(scan.table_jpg(query.get("look") == "raw") if query.get("size") == "table" else scan.strip_jpg, "image/jpeg", headers=kept(query))
         if frame:
             return self.frame_route(method, scan, int(parts[2]), parts[3], query)
+        if parts[1:] == ["finish"] and method in ("GET", "PUT"):
+            return self.finish_route(scan, method)
+        if parts[1:] == ["contact-sheet"] and method == "POST":
+            return self.contact_sheet_route(scan)
         if parts[1:] == ["export", "preview"] and method == "GET":
             return self.export_preview(scan, query)
         if parts[1:] == ["export"] and method == "POST":
@@ -469,14 +473,48 @@ class Handler(BaseHTTPRequestHandler):
             size = qint(query, "size", PREVIEW, 0, 1 << 16)
         except ValueError as e:
             return self.json({"error": str(e)}, 400)
-        body, state = scan.preview(n, options["format"], options["border"], options["fit"], options["margin"], options["margin_colour"], size)
+        body, state = scan.preview(n, options["format"], options["border"], options["fit"], options["margin"], options["margin_colour"], size,
+                                   scan.finish()["frames"].get(n) if options["format"] != "dng" else None)
         return self.send(body, "image/jpeg", headers={"X-Dust": state} if state else None)
+
+    def finish_route(self, scan: Scan, method: str):
+        """What is done to the frames at the end and said about them (app/scans/finish.py). PUT: {"roll": the strip's details,
+        "frames": {number: finish}}, either of them alone; the answer is what is kept."""
+        if method == "PUT":
+            body = self.body()
+            frames_ = body.get("frames", {})
+            try:
+                if not isinstance(frames_, dict) or not all(str(n).isdecimal() and len(str(n)) < 6 and isinstance(f, dict) for n, f in frames_.items()):
+                    raise ValueError("frames: {number of the frame: its finish}")
+                if "roll" in body and not isinstance(body["roll"], dict):
+                    raise ValueError("roll: the details of the strip")
+                kept = finish.write(scan.dir, scan.windows, body.get("roll"), {int(n): f for n, f in frames_.items()})
+            except ValueError as e:
+                return self.json({"error": str(e)}, 400)
+        else:
+            kept = scan.finish()
+        sizes = {n: list(scan.finished_size(n, scan.settings(n)["rotation"])) for n in sorted(scan.density)}
+        return self.json({**kept, "sizes": sizes, "scan": scan.dir.name})
+
+    def contact_sheet_route(self, scan: Scan):
+        body = self.body()
+        scan.settled()
+        numbers, into = body.get("frames"), None
+        if not isinstance(numbers, list) or not numbers or any(isinstance(n, bool) or not isinstance(n, int) or n not in scan.density for n in numbers):
+            return self.json({"error": "frames: the numbers of the frames"}, 400)
+        if body.get("paper", "a4") not in finish.SHEET:
+            return self.json({"error": "paper: a4 or a3"}, 400)
+        if body.get("folder"):
+            into = Path(str(body["folder"])).expanduser()
+            if not into.is_absolute() or not into.is_dir():
+                return self.json({"error": f"The export folder is not there: {body['folder']}. Choose another."}, 400)
+        return self.json({"file": scan.contact_sheet(list(dict.fromkeys(numbers)), into, body.get("paper", "a4"), body.get("black") is True)})
 
     def export(self, scan: Scan):
         options = self.body()
         scan.settled()  # an export asked for in the first seconds of a scan: its frames are turned first
         try:
-            opts = export_options(options)
+            opts, names = export_options(options), finish.clean_pattern(options.get("names"))
         except ValueError as e:
             return self.json({"error": str(e)}, 400)
         fmt = opts["format"]
@@ -503,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
                     m["into"] = Path(str(t["folder"])).expanduser()
                     if not m["into"].is_absolute() or not m["into"].is_dir():
                         return self.json({"error": f"The export folder is not there: {t['folder']}. Choose another."}, 400)
-            results = scan.export_many(wanted, many)
+            results = scan.export_many(wanted, many, names)
             if results is None:
                 return self.json({"error": "an export is running"}, 409)
             out = {"results": results, "seconds": round(time.time() - started, 1)}

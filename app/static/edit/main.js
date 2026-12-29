@@ -539,6 +539,48 @@ function resetTo(settings) {
   undo = { kind: "reset", before, frame: state.frame };
   updateUi();
 }
+// Looks: the corrections of a frame under a name, for frames of other strips. A choice of the person like the others (prefs.js),
+// so they go along to another scans folder. The turn of a frame and the place looked at are no part of one.
+const LOOKS_MOST = 40;  // all the choices of the page together have 64 KB (server.PREFS_LIMIT)
+const looks = () => { const l = pref("looks", []); return Array.isArray(l) ? l.filter((x) => x && typeof x.name === "string" && x.settings && typeof x.settings === "object") : []; };
+function buildLooks() {
+  const pick = $("look-pick"), say = (t = "") => { $("look-note").textContent = t; };
+  const draw = (name = pick.value) => {
+    const list = looks();
+    pick.replaceChildren(...(list.length ? list.map((l) => new Option(l.name, l.name)) : [new Option("No looks yet", "")]));
+    if (list.some((l) => l.name === name)) pick.value = name;
+    pick.disabled = $("look-use").disabled = $("look-del").disabled = !list.length;
+  };
+  const ask = (on) => { $("look-ask").hidden = !on; if (on) { $("look-name").value = ""; $("look-name").focus(); } };
+  $("look-use").onclick = () => {
+    const l = looks().find((x) => x.name === pick.value);
+    if (l && !between) { resetTo(l.settings); say(); }
+  };
+  $("look-new").onclick = () => { say(); ask($("look-ask").hidden); };
+  $("look-not").onclick = () => ask(false);
+  $("look-keep").onclick = () => {
+    const name = $("look-name").value.replace(/\s+/g, " ").trim().slice(0, 60), rest = looks().filter((l) => l.name !== name);
+    if (!name) { $("look-name").focus(); return; }
+    if (rest.length >= LOOKS_MOST) { say(`There are ${LOOKS_MOST} looks: delete one first.`); return; }
+    const { patch, rotation, ...settings } = clean(cur());
+    setPref("looks", [...rest, { name, settings }].sort((a, b) => a.name.localeCompare(b.name)));
+    ask(false);
+    draw(name);
+    say(`Kept as ${name}.`);
+  };
+  $("look-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("look-keep").click();
+    else if (e.key === "Escape") ask(false);
+    e.stopPropagation();  // a letter typed here is no key of the editor
+  });
+  $("look-del").onclick = () => {
+    if (!pick.value || !confirm(`Delete the look ${pick.value}?`)) return;
+    setPref("looks", looks().filter((l) => l.name !== pick.value));
+    draw();
+    say();
+  };
+  draw();
+}
 let away = false;  // another window of the editor is shown
 function buildControls() {
   document.querySelectorAll("#dprev button").forEach((b) => (b.onclick = () => { state.dprev = b.dataset.v; updateUi(); requestRedraw(); detailView.request(0); }));
@@ -605,6 +647,7 @@ function buildControls() {
     undo = { kind: "copy", before, frame: state.frame };
     updateUi();
   };
+  buildLooks();
   buildCanvasInput();
   buildKeys();
   window.addEventListener("blur", () => { held = null; setBefore(false); });

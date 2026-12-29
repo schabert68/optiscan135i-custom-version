@@ -117,6 +117,29 @@ h3 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .ex-target .saving:empty { display: none; }
 .ex-target .about { font-size: 11px; color: var(--dim); margin: 0 0 4px; }
 .ex-target .about[hidden] { display: none; }
+/* what is done at the end: straighten and crop, the details, the names (export/finish.js) */
+.fold { margin: 6px 0; border: 1px solid var(--line); border-radius: 5px; background: var(--panel2); padding: 4px 6px; }
+.fold[hidden] { display: none; }
+.fold summary { list-style: none; cursor: pointer; font-size: 12px; color: var(--text); }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::before { content: "\25B8"; display: inline-block; width: 14px; color: var(--dim); }
+.fold[open] summary::before { content: "\25BE"; }
+.fold summary span { color: var(--dim); }
+.fold .sub-head { font-size: 11px; color: var(--dim); margin: 6px 0 2px; }
+.text-field { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.text-field > span { flex: none; width: 78px; color: var(--dim); font-size: 11px; }
+.text-field > input, .text-field > select { flex: 1; min-width: 0; }
+.fold input[type=text], #ex-names-own, #look-name { background: var(--line-soft); color: var(--text-hi); border: 1px solid var(--line); border-radius: 3px; font: inherit; padding: 2px 4px; min-width: 0; }
+#ex-names-own { display: block; width: 100%; box-sizing: border-box; margin: 4px 0; }
+#ex-names-own[hidden], #ex-names-note[hidden], #look-ask[hidden] { display: none; }
+#ex-names-note:empty, #fin-size:empty, #look-note:empty { display: none; }
+#ex-sheet-look { flex: 1; min-width: 0; }
+#ex-preview { position: relative; }
+#ex-preview.levelling #ex-preview-box { position: relative; }
+#ex-preview.levelling #ex-preview-box::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .45) 0 1px, transparent 1px 12.5%), repeating-linear-gradient(90deg, rgba(255, 255, 255, .25) 0 1px, transparent 1px 12.5%); }
+#looks { margin-top: 6px; }
+#look-pick, #look-name { flex: 1; min-width: 0; }
 #ex-frames { flex: none; width: 168px; display: flex; flex-direction: column; gap: 8px; overflow-x: hidden; overflow-y: auto; padding-right: 2px; }  /* the strip: one frame under another */
 #ex-frames:empty, #ex-empty:empty { display: none; }
 .ex-card { position: relative; flex: none; height: clamp(84px, calc((100vh - 94px) / 6), 110px); border: 2px solid var(--line-soft); border-radius: 3px; background: var(--well); cursor: pointer; }

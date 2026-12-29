@@ -97,6 +97,12 @@
       <div class="slider" title="Saturation of the colours; 0 is black and white. Double click: back to the default"><span>Saturation</span><input id="saturation" type="range" min="0" max="2" step="0.05"><output></output></div>
       <div class="pack" id="pack" title="The colour correction of the frame: cyan, magenta, yellow"></div>
       <div class="row"><button id="rot-left" data-icon="left" data-act="rotate-left" title="Rotate left">Rotate left</button><button id="rot-right" data-icon="right" data-act="rotate-right" title="Rotate right">Rotate right</button><button id="reset" data-icon="reset" data-act="reset" title="Reset every correction of this frame">Reset frame</button><button id="copy" data-icon="copy" title="Copy the corrections of this frame to all frames">Copy to all frames</button></div>
+      <div id="looks" title="Looks: corrections kept under a name, for any frame of any strip">
+        <div class="row"><select id="look-pick" title="Looks: corrections kept under a name. Choose one, then Apply"></select></div>
+        <div class="row"><button id="look-use" title="Give this frame the chosen look, in place of its corrections. Undo reset takes the step back">Apply</button><button id="look-new" title="Keep the corrections of this frame as a look. Which way up the frame lies is not a part of it">Save look…</button><button id="look-del" title="Remove the chosen look from the list. Frames that have it stay as they are">Delete</button></div>
+        <div class="row" id="look-ask" hidden><input type="text" id="look-name" maxlength="60" placeholder="Name of the look" autocomplete="off" title="Such as Ektar, my look. A name that is there already is written over"><button id="look-keep" title="Keep it under this name">Save</button><button id="look-not" title="Keep nothing">Cancel</button></div>
+        <div id="look-note" class="note"></div>
+      </div>
     </section>
     <section id="detail-section">
       <h2>Detail</h2>
@@ -115,11 +121,38 @@
       <h2>Export</h2>
       <div class="step-head"><h3 class="step" title="Which frames are written: the box of each frame in the strip, or all or none here. A click on a frame only shows it large">1 &middot; Frames</h3><span class="seg"><button id="ex-all" title="Tick every frame">All</button><button id="ex-none" title="Tick no frame">None</button></span></div>
       <div id="ex-count" class="note" data-fit="elide"></div>
+      <details id="fin" class="fold" hidden><summary title="Straighten a sloping horizon and cut the frame to a shape, for the frame shown large. Done last, when the file is written: Edit and Dust go on showing the whole frame. Not for a DNG, which is the raw scan">Straighten and crop <span id="fin-of"></span></summary>
+        <div class="slider" title="Turns the picture by up to 15 degrees, to the right above 0. The slanting edges are cut away. Double click: back to 0"><span>Straighten</span><input id="fin-angle" type="range" min="-15" max="15" step="0.1"><output></output></div>
+        <label class="text-field" title="The shape the picture is cut to, lying or standing as the frame does. It is always the largest piece that fits"><span>Shape</span><select id="fin-shape"></select></label>
+        <div class="slider" title="Moves the cut to the left or the right, as far as there is picture. Double click: the middle"><span>Left, right</span><input id="fin-x" type="range" min="-100" max="100" step="1"><output></output></div>
+        <div class="slider" title="Moves the cut up or down, as far as there is picture. Double click: the middle"><span>Up, down</span><input id="fin-y" type="range" min="-100" max="100" step="1"><output></output></div>
+        <div id="fin-size" class="note"></div>
+        <div class="row"><button id="fin-all" title="Gives every ticked frame the shape of this one. The angle stays each frame's own">Shape to all</button><button id="fin-reset" title="The whole frame again, not turned">Reset</button></div>
+      </details>
+      <details id="details" class="fold" hidden><summary title="Written into every TIFF and JPEG, where Lightroom, Photos and other programs read it, and on the contact sheet. Kept with the scan. Not written into a DNG">Photo details</summary>
+        <div class="sub-head">This frame</div>
+        <label class="text-field" title="What is on the picture"><span>Caption</span><input type="text" id="fin-caption" maxlength="500" autocomplete="off"></label>
+        <label class="text-field" title="When this picture was taken, if it is not the date of the strip: 2026, 2026-10 or 2026-10-04"><span>Date</span><input type="text" id="fin-date" maxlength="10" placeholder="as the strip" autocomplete="off"></label>
+        <div class="sub-head">The whole strip</div>
+          <label class="text-field" title="A name for the strip, such as Kip burn: the title of the pictures, and a part of the file names"><span>Name</span><input type="text" id="roll-name" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <label class="text-field" title="The film, such as Kodak Ektar 100"><span>Film</span><input type="text" id="roll-film" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <label class="text-field" title="The camera that took the pictures. It takes the place of the scanner in the files, where photo programs look for the camera"><span>Camera</span><input type="text" id="roll-camera" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <label class="text-field" title="The lens"><span>Lens</span><input type="text" id="roll-lens" autocomplete="off" spellcheck="false" maxlength="80"></label>
+          <label class="text-field" title="When the pictures were taken: 2026, 2026-10 or 2026-10-04"><span>Date</span><input type="text" id="roll-date" autocomplete="off" spellcheck="false" maxlength="10" placeholder="2026-10-04"></label>
+          <label class="text-field" title="Where the pictures were taken"><span>Place</span><input type="text" id="roll-place" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label class="text-field" title="Who took the pictures"><span>Photographer</span><input type="text" id="roll-author" autocomplete="off" spellcheck="false" maxlength="120"></label>
+          <label class="text-field" title="The line of copyright, such as © 2026 and a name"><span>Copyright</span><input type="text" id="roll-copyright" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <label class="text-field" title="Words to find the pictures by, with commas between them. The film is added by itself"><span>Keywords</span><input type="text" id="roll-keywords" autocomplete="off" spellcheck="false" maxlength="300"></label>
+      </details>
       <div class="step-head"><h3 class="step" title="What is written for every ticked frame: each ticked format into its own folder, one after another">2 &middot; Formats</h3><button id="ex-add" title="One more format, with a folder and options of its own">+ Format</button></div>
       <div id="ex-targets"></div>
+      <label class="text-field" title="How the files are named. The words come from Photo details; one that is not filled in is left out. A file is never written over: a second one gets -v2"><span>File names</span><select id="ex-names"></select></label>
+      <input type="text" id="ex-names-own" maxlength="120" autocomplete="off" spellcheck="false" hidden title="Your own words with any of {name} {film} {camera} {date} {scan} {frame} between them. The number of the frame is added when {frame} is not there">
+      <div id="ex-names-note" class="note"></div>
       <h3 class="step" title="Writes the ticked frames in every ticked format">3 &middot; Export</h3>
       <div id="ex-preview-only" class="note preview-only" hidden title="The open scan is the quick, small pass that finds the frames. Scan them in the Scan window for files at full size">Preview only: not scanned at full size yet. The files will be small.</div>
       <div class="row"><button id="ex-go" class="big" title="Export the ticked frames in every ticked format">Export</button></div>
+      <div class="row"><button id="ex-sheet" title="One page with every ticked frame on it, their numbers and captions, and the details of the strip above: a JPEG at 300 dpi, into the folder of the first ticked format or export beside the scan">Contact sheet</button><select id="ex-sheet-look" title="The paper and its colour"><option value="a4">A4, white</option><option value="a4 black">A4, black</option><option value="a3">A3, white</option><option value="a3 black">A3, black</option></select></div>
       <div id="ex-progress" hidden><progress max="1" value="0"></progress><div class="what"></div><div class="frame" data-fit="elide"></div><div class="time"></div><div class="dust"></div><button id="ex-stop" title="Stop the export: the files already written stay, the one in work is left out">Stop</button></div>
       <div id="ex-note" class="note"></div>
       <div id="ex-project"><button id="ex-delete" hidden title="The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first">Delete project…</button></div>

@@ -493,21 +493,30 @@ def page_picture(rgb8, kind: str = "JPEG", **how) -> bytes:
     return out.getvalue()
 
 
-def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scanner: str | None = None) -> int:
+def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scanner: str | None = None,
+              words: dict | None = None, taken: str | None = None, xmp: bytes | None = None) -> int:
     """A JPEG with 4:4:4 chroma and the sRGB profile, there whole or not at all; returns the size in bytes. `dpi`: of
-    the picture on the film. `scanner`: the model that made it, for the EXIF, which names this program as well."""
+    the picture on the film. `scanner`: the model that made it, for the EXIF, which names this program as well. `words`: other words of the EXIF by
+    their tag, in the place of those; `taken`: the day of the photograph as the EXIF writes it; `xmp`: a packet to embed."""
     from PIL import Image
     exif = Image.Exif()
     exif[0x0131] = "NordicLab OptiScan 135"  # Software
     if scanner:
         exif[0x010F], exif[0x0110] = "Plustek", scanner  # Make, Model: as in a DNG (optiscan/core/dng.py)
+    if words:
+        for tag in (0x0131, 0x010F, 0x0110):
+            exif.pop(tag, None)
+        for tag, text in words.items():
+            exif[tag] = text if text.isascii() else text.encode()  # UTF-8, as every program reads it by now
+    if taken:
+        exif.get_ifd(0x8769)[0x9003] = taken  # DateTimeOriginal
     if dpi:
         exif[0x011A] = exif[0x011B] = float(dpi)  # XResolution, YResolution, which some programs read and not the JFIF ones
         exif[0x0128] = 2  # in inches
     def encoded(optimize: bool):
         out = io.BytesIO()
         Image.fromarray(rgb8).save(out, "JPEG", quality=quality, subsampling=0, optimize=optimize, icc_profile=srgb_profile(), exif=exif,
-                                   **({"dpi": (dpi, dpi)} if dpi else {}))
+                                   **({"dpi": (dpi, dpi)} if dpi else {}), **({"xmp": xmp} if xmp else {}))
         return out.getbuffer()
 
     try:
