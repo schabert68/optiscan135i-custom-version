@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import usb.core
 
-from app.scanning import later
+from app.scanning import later, wholeinfrared
 from app.scanning.ahead import Ahead
 from app.scanning.framesjob import PLAN_SCALE, FramesJob, FramesView, put_together
 from app.scanning.joins import (
@@ -52,7 +52,7 @@ from app.scanning.livepicture import FINE, FINE_WIDTH, STRIP_WIDTH, LivePicture,
 from app.system import desktop, jsonfile
 from optiscan.core import atomic
 from optiscan.film import framefind, frames, meter
-from optiscan.picture import defects, fill, infrared, negative  # numpy, like the rest of the station
+from optiscan.picture import defects, fill, infrared, negative, twice as picture_twice  # numpy, like the rest of the station
 from optiscan.plustek import models
 from optiscan.plustek.chip import moves, session
 from optiscan.plustek.chip.usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo
@@ -461,14 +461,21 @@ class Station(LivePicture):
             wanted = options.get("wanted")  # the dpi the files are to have, of a scan at 7200 (scan.json "wanted_dpi")
             if wanted is not None and (isinstance(wanted, bool) or not isinstance(wanted, int) or not ultra or not frames.DPI <= wanted <= 7200):
                 raise ValueError(f"The resolution of the whole strip must be a whole number from {frames.DPI} to 7200 dpi.")
+            twice, infra = options.get("twice", False), options.get("infrared", False)  # of the whole strip at 7200 (_whole_more)
+            if not isinstance(twice, bool) or not isinstance(infra, bool):
+                raise ValueError("twice and infrared: yes or no.")
             whole_ultra = ultra and dpi == 7200 and exposure == 1 and self._limits.get("whole_ultra")
             self._may_ask(whole=dpi != framescan.PREVIEW_DPI and not whole_ultra)
+            if (twice or infra) and not whole_ultra:
+                raise ValueError("Two scans and a pass by infrared light go with the whole strip at high resolution only.")
             if whole_ultra and self._strip_open():  # asked before _scan brings that holder home
                 raise ValueError(WHOLE_FIRST + ".")
+            if twice and (problem := room_problem(self.scans, 4 * session.pass_lines(7200) * widescan.LINE_BYTES)):
+                raise ValueError(f"{sentence(problem)} {ROOM}")
         except ValueError as e:
             self._fail("refused", str(e))
             return True
-        return self._submit("scan", lambda: self._scan(dpi, exposure, mirror, speed, ultra=ultra, half=half, wanted=wanted))
+        return self._submit("scan", lambda: self._scan(dpi, exposure, mirror, speed, ultra=ultra, half=half, wanted=wanted, twice=twice, infra=infra))
 
     def plan(self, folder: Path) -> dict:
         """What a preview (a pass at 300 dpi in `folder`) says about the frames: for each its place in a whole pass
@@ -1767,7 +1774,7 @@ class Station(LivePicture):
         self._scan(300, 1, False, 2, calibration=True)
 
     def _scan(self, dpi: int, exposure: int, mirror: bool, speed: int = 2, calibration: bool = False, ultra: bool = False,
-              half: bool = False, wanted: int | None = None) -> None:
+              half: bool = False, wanted: int | None = None, twice: bool = False, infra: bool = False) -> None:
         """A whole pass. `speed` 1 reads both rows of the sensor into sensor.raw (lines of 10368 pixels); afterwards the rows
         are joined into pass.raw: averaged (lines of 5184, the normal scan; sensor.raw is removed) or, `ultra`, kept (10368).
         `half`: the normal scan with its pairs of lines averaged too, a pass of 1800 dpi (wide.halve).
@@ -1832,8 +1839,9 @@ class Station(LivePicture):
                 atomic.write(out / "scan.json", json.dumps(
                     {"dpi": dpi // 2 if halved else dpi, "exposure": made, "mirror": mirror, "film": film_choice(self.scans),
                      **({"sensor_speed": 1, "averaged": not ultra} if speed == 1 else {}), **({"halved": True} if halved else {}),
-                     **({"model": model.key} if speed == 1 and model is not models.OF135 else {}), **({"wanted_dpi": wanted} if wanted else {})}, indent=1))
+                     **({"model": model.key} if speed == 1 and model is not models.OF135 else {}), **({"wanted_dpi": wanted} if wanted else {}), **more}, indent=1))
 
+        more, extra = {}, []  # of a whole strip at 7200: what scan.json says of it besides, and what the person is told
         whole, seen = session.pass_lines(dpi) * self._line_bytes, [0]
         halved = False  # the pass made into 1800 dpi (half): finish() says so in scan.json
 
@@ -1898,6 +1906,8 @@ class Station(LivePicture):
         else:
             result = self._call("calibrate" if calibration else "scan", lambda d: d.scan(out, options, on_data=on_data, **final),
                                 f"Calibration pass done: {out.name}" if calibration else f"Scan done: {out.name}")
+        if result is not None and (twice or infra):
+            more, extra = self._whole_more(out, options, twice, infra)
         if result is not None and speed == 1 and not final:
             self._say("Developing...")
             self._stage("joining", "Joining the rows of the sensor" + ("" if ultra else " and averaging them"))
@@ -1934,8 +1944,83 @@ class Station(LivePicture):
             with self._lock:
                 self._last_scan, self._here = str(out), out.name
                 self._unopened = {"name": out.name, "frames": [], "preview": dpi == framescan.PREVIEW_DPI}
-                self._message = ("Scan done." if not one_way else "Preview done: the holder is home." if back
+                self._message = (" ".join(["Scan done.", *extra]) if not one_way else "Preview done: the holder is home." if back
                                  else "Preview done: the holder waits at the far end for the scan.")
+
+    def _whole_more(self, out: Path, options: ScanOptions, twice: bool, infra: bool) -> tuple:
+        """After the whole strip at 7200, which is in `out`: the same scan once more, and a pass by the infrared light; then the two
+        scans made into one (optiscan/picture/twice.py) and the infrared laid on it (app/scanning/wholeinfrared.py). The scan that is there is
+        never put at risk: whatever does not come about, by a Stop or a fault, is left out and told of. Returns (what
+        scan.json says of it, sentences for the person)."""
+        more, told, second, light = {}, [], out / "second", None
+
+        def tried(what: str, fn):
+            """fn(driver), or None with the reason among `told`. What went wrong stays in sight only when the scanner needs something for it."""
+            if self._cancelled() or self._stale:
+                told.append(f"{what} was not made.")
+                return None
+            r = self._call("scan", fn, f"{what} done.")
+            if r is None:
+                with self._lock:
+                    why, self._error = self._error, self._error if self._stale else None
+                told.append(f"{what} was not made{': ' + str(why.get('text') if isinstance(why, dict) else why).rstrip('.') if why else ''}.")
+            return r
+
+        def lines(total: int) -> None:
+            with self._lock:
+                if self._pass:
+                    self._pass.update(got=0, total=total)
+
+        try:
+            if twice:
+                self._stage("calibrating", "Calibrating before the second scan")
+                lines(session.pass_lines(7200))
+                self._progress = lambda got: self._stage("pass", "Second scan of two at 7200 dpi", exposure=1)
+                r = tried("The second scan", lambda d: d.scan(second, options._replace(after_pass=True), average=False, again=True))
+                twice = r is not None
+            if infra and film_choice(self.scans) == "bw":
+                infra = bool(told.append("No infrared for black and white film."))
+            if infra:
+                dpi = infrared_choice(self.scans, self.snapshot().get("model") or "")["dpi"]
+                self._stage("calibrating", "Calibrating before the infrared pass")
+
+                def begun(what: str, total: int) -> None:
+                    lines(total)
+                    text = "Quick pass to the far end" if what == "preview" else f"Infrared at {dpi} dpi, on the way back"
+                    self._progress = lambda got: self._stage("infrared", text)
+
+                light = tried("The infrared pass", lambda d: wholeinfrared.scan(d, out / wholeinfrared.FOLDER, dpi, begun))
+        finally:
+            self._progress = None
+        with self._lock:
+            if self._pass:
+                self._pass["got"] = self._pass["total"]
+        if twice:
+            self._stage("joining", "Making one scan of the two")
+            try:
+                said = picture_twice.average(out / "pass.raw", second / "pass.raw", out / "both.raw", 2 * frames.WIDTH,
+                                             lambda share: self._stage("joining", f"Making one scan of the two: {100 * share:.0f} %"))
+                (out / "both.raw").replace(out / "pass.raw")
+                picture_twice.note(out / "pass.json", said)
+                more["scans"] = 2
+                told.append("Two scans in one." if said["share"] > 0.95 else f"Two scans in one over {100 * said['share']:.0f} % of the strip.")
+            except Exception as e:
+                atomic.remove(out / "both.raw", missing_ok=True)
+                told.append(f"The second scan was left out: {str(e).rstrip('.') or type(e).__name__}.{room(e)}")
+        if light is not None:
+            self._stage("joining", "Laying the infrared picture on the scan")
+            try:
+                laid = wholeinfrared.lay(out, light)
+                more["infrared"] = "strip"
+                told.append("Dust will be marked from the infrared picture.")
+                if not laid["sure"]:
+                    told.append("It was laid by the holder's edges, not by dust: look the marks over.")
+            except Exception as e:
+                told.append(f"The infrared picture was left out: {str(e).rstrip('.') or type(e).__name__}.{room(e)}")
+        for folder in (second, out / wholeinfrared.FOLDER):  # gigabytes; the logs stay
+            for path in folder.rglob("*.raw") if folder.is_dir() else ():
+                atomic.remove(path, missing_ok=True)
+        return more, told
 
     def _preview_base(self, name: str, dpi: int = framescan.PREVIEW_DPI, width: int = frames.WIDTH) -> Path | None:
         """The pass that frames of preview `name` scanned at `dpi` build on, the frames left out now staying as they are

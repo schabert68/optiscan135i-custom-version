@@ -669,6 +669,95 @@ class Simulated(Rounds):
         self.assertEqual(d.limits(), {"dpis": [1800, 3600], "longest_exposure": 8, "whole_pass": False, "whole_ultra": True})
 
 
+class AfterTheWholeStrip(Rounds):
+    """What follows a whole scan at 7200 (Station._whole_more): whatever goes wrong in it, the scan that is there stays."""
+
+    steps = ""
+
+    def more(self, twice=True, infra=True, **faults):
+        from app.scanning import wholeinfrared
+
+        station = scanner.Station(lambda report: simulated.SimulatedDriver135i(self.folder / "none.raw", report, 0.01, 0.01), self.folder / "scans")
+        station._driver = d = mock.Mock(by_hand=False, cancelled=False)
+        station._driver.name, station._status = "OpticFilm 135i", {"model": "OpticFilm 135i"}
+        station._connected = True
+        out = self.folder / "scans" / "s"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "pass.raw").write_bytes(b"first")
+
+        def second(folder, options, average, again):
+            self.assertTrue(options.after_pass and again and not average)
+            folder.mkdir(exist_ok=True)
+            (folder / "pass.raw").write_bytes(b"second")
+            if "second" in faults:
+                if isinstance(faults["second"], driver.Stopped):
+                    d.cancelled = True
+                raise faults["second"]
+            return {}
+
+        def light(driver_, folder, dpi, told):
+            self.assertEqual(dpi, 1800)
+            told("infrared", 10)
+            folder.mkdir(exist_ok=True)
+            (folder / "x.raw").write_bytes(b"light")
+            (folder / "log.txt").write_bytes(b"kept")
+            if "light" in faults:
+                raise faults["light"]
+            return {"path": folder / "x.raw"}
+
+        def average(a, b, to, width, report):
+            to.write_bytes(b"both")
+            if "average" in faults:
+                raise faults["average"]
+            report(0.5)
+            return {"share": faults.get("share", 1.0)}
+
+        d.scan = second
+        self.infrared = mock.Mock(side_effect=light)
+        with (mock.patch.object(wholeinfrared, "scan", self.infrared), mock.patch.object(scanner.picture_twice, "average", average),
+              mock.patch.object(wholeinfrared, "lay", side_effect=faults.get("lay"), return_value={"sure": 6, "of": 6}), mock.patch.object(station, "_reread")):
+            said, told = station._whole_more(out, driver.ScanOptions(exposure=1, dpi=7200, sensor_speed=1, average=False), twice, infra)
+        self.assertEqual([p.name for p in out.rglob("*.raw")], ["pass.raw"])
+        return (out / "pass.raw").read_bytes(), said, " ".join(told), station
+
+    def test_all_of_it(self):
+        raw, said, told, station = self.more()
+        self.assertEqual((raw, said, station._error), (b"both", {"scans": 2, "infrared": "strip"}, None))
+        self.assertIn("Two scans in one.", told)
+        self.assertIn("60 % of the strip", self.more(share=0.6)[2])
+
+    def test_a_stop_in_the_second_scan_keeps_the_first_and_nothing_more_is_sent(self):
+        raw, said, told, _ = self.more(second=driver.Stopped("cancelled", cancelled=True, home=True))
+        self.assertEqual((raw, said), (b"first", {}))
+        self.assertIn("The second scan was not made", told)
+        self.infrared.assert_not_called()
+
+    def test_a_fault_of_the_scanner_stays_in_sight(self):
+        raw, said, told, station = self.more(second=driver.Stopped("the motor bit stays up", []))
+        self.assertEqual((raw, said), (b"first", {}))
+        self.assertIsNotNone(station._error)
+        self.infrared.assert_not_called()
+
+    def test_a_refused_second_scan_leaves_the_infrared(self):
+        raw, said, told, station = self.more(second=driver.Refused("not enough room on the disk", "disk"))
+        self.assertEqual((raw, said, station._error), (b"first", {"infrared": "strip"}, None))
+        self.assertIn("The second scan was not made: Not enough room", told)
+
+    def test_scans_that_do_not_fit_and_an_infrared_that_cannot_be_laid(self):
+        raw, said, told, _ = self.more(average=ValueError("the two scans do not lie on each other"), lay=OSError(28, "No space left on device"))
+        self.assertEqual((raw, said), (b"first", {}))
+        self.assertIn("The second scan was left out: the two scans do not lie on each other.", told)
+        self.assertIn("The infrared picture was left out", told)
+        self.assertIn("room", told)
+
+    def test_no_infrared_for_black_and_white(self):
+        (self.folder / "scans").mkdir(exist_ok=True)
+        (self.folder / "scans" / scanner.PREFS_FILE).write_text(json.dumps({"film": "bw"}))
+        raw, said, told, _ = self.more(twice=False)
+        self.assertEqual((raw, said, told), (b"first", {}, "No infrared for black and white film."))
+        self.infrared.assert_not_called()
+
+
 class ForThePage(Rounds):
     def test_what_it_can_be_asked_for(self):
         _, station = self.connected()
@@ -679,6 +768,8 @@ class ForThePage(Rounds):
                           (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True}), "before any Preview"),
                           (lambda: station.scan({"dpi": 7200, "exposure": 2, "ultra": True}), "makes no pass over the whole holder"),
                           (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True, "wanted": 9000}), "from 3600 to 7200"),
+                          (lambda: station.scan({"dpi": 7200, "exposure": 1, "ultra": True, "twice": 1}), "yes or no"),
+                          (lambda: station.scan({"dpi": 300, "exposure": 1, "infrared": True}), "with the whole strip at high resolution only"),
                           (station.calibrate, "calibrate from an open scan instead"),
                           (lambda: station.scan_frames({"name": name, "exposures": [1] * 6, "ultra": True}),
                            "An OpticFilm 135i makes no scan at 7200 dpi: choose 1800 or 3600."),

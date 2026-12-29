@@ -924,11 +924,45 @@ def moved_across(infra, shifts):
     return np.rint(infra[:, lo] * (1 - part) + infra[:, lo + 1] * part).astype("<u2")
 
 
+WHOLE_WIDTH = 5184  # pixels of a line of one row of the sensor (frames.WIDTH)
+
+
+def half_of(ir, width: int) -> bool:
+    """Whether the infrared picture is at half the lines and pixels of its scan, whose lines have `width` pixels."""
+    return ir is not None and ir.shape[1] * 2 == width
+
+
+def halved(data, first: int, after: int, left: int = 0, right: int | None = None, channel: int | None = None):
+    """Lines first..after of `data` (a pass at 7200, both rows of the sensor) seen at 3600: the middle of two by two pixels, uint16."""
+    lines, right = data.shape[0] // 2, data.shape[1] // 2 if right is None else right
+    rows = np.clip(np.arange(first, after), 0, lines - 1)
+    lo, hi = (int(rows[0]), int(rows[-1]) + 1) if len(rows) else (0, 0)
+    a = np.asarray(data[2 * lo : 2 * hi, 2 * left : 2 * right] if channel is None else data[2 * lo : 2 * hi, 2 * left : 2 * right, channel]).astype(np.uint32)
+    a = a[0::2] + a[1::2]
+    a = ((a[:, 0::2] + a[:, 1::2] + 2) >> 2).astype("<u2")
+    return a[rows - lo]
+
+
+class Halved:
+    """A pass at 7200 as window_mask reads one at 3600: data[lines, pixels, colour] with plain slices, made as it is asked for."""
+
+    def __init__(self, data):
+        self.data, self.shape = data, (data.shape[0] // 2, data.shape[1] // 2, data.shape[2])
+
+    def __getitem__(self, at):
+        y, x, c = at
+        (y0, y1, _), (x0, x1, _) = y.indices(self.shape[0]), x.indices(self.shape[1])
+        return halved(self.data, y0, max(y0, y1), x0, max(x0, x1), c)
+
+
 def stored(folder, width: int, lines: int):
     """infrared.raw of the scan folder as a read-only map (lines x width), or None when the scan has none or it is not
-    of the size of its pass (cut short, or of another pass)."""
+    of the size of its pass (cut short, or of another pass). That of a whole scan at 7200 has half the lines and half the
+    pixels (`half_of`), and is read with the scan `Halved`."""
     path = Path(folder) / FILE
     try:
+        if width > WHOLE_WIDTH and path.stat().st_size == ((lines + 1) // 2) * (width // 2) * 2:  # a whole pass has 72437 lines, one at 3600 36219
+            lines, width = (lines + 1) // 2, width // 2
         if lines <= 0 or path.stat().st_size != lines * width * 2:
             return None
         return np.memmap(here(path), "<u2", "r").reshape(lines, width)

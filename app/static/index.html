@@ -30,7 +30,9 @@
       <div id="sc-whole" hidden>
         <h3 class="step" title="The highest resolution of this scanner: both rows of its sensor, 7200 dpi, over the whole holder">Whole strip, high resolution</h3>
         <div class="row"><label title="From 3600 to 7200. The scanner has nothing between 3600 and 7200: it reads the film at 7200, and the files are made to this resolution from that"><span>Resolution (dpi)</span> <input type="number" id="sc-whole-dpi" min="3600" max="7200" step="1" value="4500"></label></div>
-        <div class="row"><button id="sc-whole-go" class="big" title="Reads the whole holder at 7200 dpi, both rows of the sensor, at exposure 1, without infrared. Straight after Connect, before any Preview. About ten minutes, and 9 GB of room on the disk while it is made">Scan the whole strip</button></div>
+        <label class="tick" title="New, first run on a real scanner still to come. After the scan the holder goes once more over the strip, by infrared light alone, and Dust marks what that shows when you first open a frame there. Adds two to three minutes. Colour film only: not for black and white"><input type="checkbox" id="sc-whole-infrared"> Mark dust by infrared</label>
+        <label class="tick" title="New, first run on a real scanner still to come. The strip is scanned twice and the two are averaged: about a third less noise, as from twice the exposure, for dense negatives and dark slides. Doubles the time, and takes 18 GB of room while it is made. Turn it off for a quick scan"><input type="checkbox" id="sc-whole-twice"> Scan twice for cleaner shadows</label>
+        <div class="row"><button id="sc-whole-go" class="big" title="Reads the whole holder at 7200 dpi, both rows of the sensor, at exposure 1, with what is ticked above. Straight after Connect, before any Preview. About ten minutes, and 9 GB of room on the disk while it is made">Scan the whole strip</button></div>
         <div id="sc-whole-note" class="note"></div>
       </div>
       <div id="sc-where" class="note empty"><span data-fit="elide"></span><a href="#" title="Show this folder in the Finder">Show</a></div>

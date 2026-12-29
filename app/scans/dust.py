@@ -1389,6 +1389,13 @@ class Marks:
         levels = {"levels": infrared.LOW_LEVELS} if own.get("infrared_dpi") == 1200 else {}  # an 8200i's quick infrared pass
         # the second look, for the small dust that is pale in the infrared: a scan coarser than 1800 does not show such specks
         faint = (dpi / frames.DPI, self.scan.width / frames.WIDTH) if dpi >= 1800 else None
+        if infrared.half_of(ir, self.scan.width):  # a whole scan at 7200: looked through at 3600, the marks brought back to its pixels
+            small = (window[0] // 2, -(-window[1] // 2), window[2] // 2, -(-window[3] // 2))
+            mask = self.scan.with_pass(lambda _, data: infrared.window_mask(infrared.Halved(data), ir, small, frames.shift(dpi // 2), faint=(1.0, 1.0)))
+            del ir
+            left, top = 2 * small[2] - window[2], 2 * small[0] - window[0]
+            found = [{**s, "r": 2 * s["r"], "points": [[2 * x + 0.5 + left, 2 * y + 0.5 + top] for x, y in s["points"]]} for s in infrared.shapes(mask)]
+            return infrared_marks(found, window, dpi, self.scan.width, now["mirror"], now["rotation"])
         mask = self.scan.with_pass(lambda _, data: infrared.window_mask(data, ir, window, frames.shift(dpi), faint=faint, **levels))
         del ir
         return infrared_marks(infrared.shapes(mask), window, dpi, self.scan.width, now["mirror"], now["rotation"])

@@ -395,23 +395,27 @@ class SimulatedDriver135i(SimulatedDriver):
     def stage(self) -> dict:
         return {**super().stage(), "holder": {"off": False, "started": False, "other": None}.get(self.state, True)}
 
-    def scan(self, out: Path, options: ScanOptions = ScanOptions(), on_data=None, average: bool = True) -> dict:
+    def scan(self, out: Path, options: ScanOptions = ScanOptions(), on_data=None, average: bool = True, again: bool = False) -> dict:
         if (options.dpi, options.sensor_speed, options.exposure, average) == (7200, 1, 1, False):
-            return self._both_rows(out, on_data)
+            return self._both_rows(out, on_data, again)
         if options.dpi != meter.PRESCAN_DPI or options.sensor_speed != 1:  # what strip_preview asks for
             raise Refused("a whole pass is not what the editor takes from a 135i: Preview, then the frames", "state")
         return super().scan(out, options, on_data, average)
 
-    def _both_rows(self, out: Path, on_data) -> dict:
-        """The whole strip at 7200 as Driver135i.scan leaves it: the stored pass, every line and every pixel of it twice."""
-        self._enter(("loaded",), WHOLE_FIRST)
+    SLIP = 4
+
+    def _both_rows(self, out: Path, on_data, again: bool = False) -> dict:
+        """The whole strip at 7200 as Driver135i.scan leaves it: the stored pass, every line and every pixel of it twice; `again`: SLIP
+        lines later, as no holder goes twice quite alike."""
+        self._enter(("scanned",) if again else ("loaded",), WHOLE_FIRST)
+        slip = self.SLIP if again else 0
         try:
             out.mkdir(parents=True, exist_ok=True)
             stored, lines, line = np.memmap(self.whole_raw, dtype="<u2", mode="r").reshape(-1, session.LINE_PIXELS, 3), session.pass_lines(7200), 2 * session.LINE_BYTES
             self._emit("scan", "begin", total=lines * line)
             with open(out / "pass.raw", "wb") as f:
                 for y in range(0, lines, 256):
-                    data = self._wide(stored[np.minimum(np.arange(y, min(y + 256, lines)) // 2, len(stored) - 1)].tobytes(), False)
+                    data = self._wide(stored[np.clip((np.arange(y, min(y + 256, lines)) - slip) // 2, 0, len(stored) - 1)].tobytes(), False)
                     f.write(data)
                     if on_data:
                         on_data(data)
@@ -446,7 +450,7 @@ class SimulatedDriver135i(SimulatedDriver):
             for n, p in enumerate(passes, 1):
                 path = Path(out) / f"frame-{n}.raw"
                 if p.get("infrared") and path.exists() and path.stat().st_size == p["lines"] * session.LINE_BYTES:
-                    path.write_bytes(self._infrared(p).tobytes())
+                    self._infrared(p).tofile(path)
         if stay:
             self.strip_infrared = self.infrared_separate
         return {**r, "notes": notes}
@@ -457,11 +461,16 @@ class SimulatedDriver135i(SimulatedDriver):
         stored = np.memmap(self.whole_raw, dtype="<u2", mode="r")
         stored = stored[: len(stored) // (session.LINE_PIXELS * 3) * session.LINE_PIXELS * 3].reshape(-1, session.LINE_PIXELS, 3)
         at = p["at_line"] + np.arange(p["lines"]) * 3600 // p["dpi"]
-        lines = np.asarray(stored[at.clip(0, len(stored) - 1)][::-1 if p.get("reverse") else 1])
+        at = at.clip(0, len(stored) - 1)[::-1 if p.get("reverse") else 1]
+        lines = np.asarray(stored[at[:: max(1, len(at) // 6000)]])  # the levels from as many lines as a frame has
         film = lines > frames.THRESHOLD
         levels = [np.percentile(lines[..., c][film[..., c]], (0.05, 50)) if film[..., c].any() else (0, 0) for c in range(3)]
         dark = [min(least, 0.8 * middle) for least, middle in levels]
-        return np.where(film, np.where(lines <= dark, 20000, 52000), 900).astype("<u2")
+        out = np.empty((len(at), session.LINE_PIXELS, 3), "<u2")
+        for y in range(0, len(at), 512):
+            lines = stored[at[y : y + 512]]
+            out[y : y + 512] = np.where(lines > frames.THRESHOLD, np.where(lines <= dark, 20000, 52000), 900)
+        return out
 
 
 class SimulatedDriver8200i(editor8200i.ByHand):

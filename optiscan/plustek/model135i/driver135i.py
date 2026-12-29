@@ -340,16 +340,17 @@ class Driver135i(Driver):
 
     writes_final = True  # `scan` leaves pass.raw with its rows joined (Station._scan)
 
-    def scan(self, out, options=None, on_data=None, average: bool = True) -> dict:
+    def scan(self, out, options=None, on_data=None, average: bool = True, again: bool = False) -> dict:
         """The whole holder at 7200 dpi, both rows of the sensor kept, exposure 1: the vendor's scan, straight after a load
-        only (what ran on a scanner). `on_data` gets the lines as the sensor gives them, 10368 pixels each. Written twice
+        only (what ran on a scanner), or `again`: once more straight after such a scan, calibrated as every later scan of a
+        session (the step "again"; second scans ran on a 135i at 1200 and 3600, not at 7200). `on_data` gets the lines as the sensor gives them, 10368 pixels each. Written twice
         for a while (as it comes, then with the rows joined), so it needs some 9 GB. A cancel ends it as the vendor's
         program ends a scan and the chip brings the holder home."""
         from . import bothrows
 
         if options is None or (options.dpi, options.sensor_speed, options.exposure) != (bothrows.DPI, 1, 1) or average:
             raise Refused("a whole pass is not what the editor takes from a 135i: Preview, then the frames")
-        if self.strip_open or self._stage()[0] != "loaded":
+        if self.strip_open or self._stage()[0] != ("after scan" if again else "loaded"):
             raise Refused(WHOLE_FIRST)
         out, shape = Path(out), session.shape(self._model(), bothrows.DPI)
         line, total = bothrows.PIXELS * 6, session.pass_lines(bothrows.DPI)

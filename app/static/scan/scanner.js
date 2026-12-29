@@ -179,15 +179,23 @@ $("sc-whole-go").onclick = (e) => {
   if (stopper() === "sc-whole-go") { stopNow(); return; }
   starter = "sc-whole-go";
   resetLive();
-  press("scan", { dpi: 7200, exposure: 1, ultra: true, wanted: wholeDpi(), mirror: mirror() });
+  press("scan", { dpi: 7200, exposure: 1, ultra: true, wanted: wholeDpi(), mirror: mirror(), ...(withInfrared() ? { infrared: true } : {}), ...($("sc-whole-twice").checked ? { twice: true } : {}) });
 };
+// The two that come after the scan (Station._whole_more). Infrared needs a film it goes through, and the capture not switched off in Settings.
+for (const [id, key] of [["sc-whole-infrared", "wholeInfrared"], ["sc-whole-twice", "wholeTwice"]]) {
+  $(id).checked = pref("scanner", {})?.[key] === true;
+  $(id).onchange = () => { kept[key] = $(id).checked; setPref("scanner", { ...kept }); };
+}
+const noInfrared = () => (pref("infrared", true) === false ? "Infrared capture is off in Settings." : pref("film", "colour") === "bw" ? "No infrared for black and white film." : "");
+const withInfrared = () => $("sc-whole-infrared").checked && !noInfrared();
 function paintWhole(s) {
   $("sc-whole").hidden = !s.limits?.whole_ultra || !!s.by_hand;
   const on = stopper() === "sc-whole-go";
   put($("sc-whole-go"), on ? (stopWaits() ? "Stopping…" : "Stop") : "Scan the whole strip");
   $("sc-whole-go").disabled = s.busy ? !on || stopWaits() : !holderIn() || !!plan;
   $("sc-whole-dpi").disabled = !!s.busy;
-  put($("sc-whole-note"), plan && !s.busy ? "Only before a Preview: Eject, Connect, then the holder in again." : "About 10 minutes, no infrared. Instead of Preview and Scan.");
+  put($("sc-whole-note"), plan && !s.busy ? "Only before a Preview: Eject, Connect, then the holder in again." : `About ${($("sc-whole-twice").checked ? 20 : 10) + (withInfrared() ? 3 : 0)} minutes. Instead of Preview and Scan.${$("sc-whole-infrared").checked && noInfrared() ? ` ${noInfrared()}` : ""}`);
+  $("sc-whole-infrared").disabled = $("sc-whole-twice").disabled = !!s.busy;
 }
 // ---------- an OpticFilm 8200i or 8300i: the holder pushed by hand, a frame at a time (Station.frame) ----------
 // Preview: the frame in the window at 600 dpi, a scan of its own. Scan frame: the frame at the resolution and exposure
