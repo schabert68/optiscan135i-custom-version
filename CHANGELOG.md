@@ -15,6 +15,8 @@ Settings › General › About and in `optiscan --version`.
   film. A third less noise, as from twice the exposure, with no setting of the scanner that has not run. Not tried on a scanner yet.
 - **The strip on top.** In Scan the strip lies along the top and the large picture under it, both with the film from left to right, so a landscape
   frame stands upright while it is scanned. The button "Strip on top" puts the strip back at the left, as it was; the choice is remembered.
+  Cut has the same: the strip with its boxes along the top, the chosen frame under it. A film put in the other way round is turned so that its
+  photographs stand upright; its first frame is then at the right. With Shift a box moves slowly.
 - **Straighten and crop.** Export turns a frame by up to 15 degrees and cuts it to a shape (3:2, A paper, 4:3, 5:4, 7:5, 16:9, square). Done last: Edit and Dust show the whole frame.
 - **Photo details.** Caption, date, film, camera, lens, place, photographer, copyright and keywords go into every TIFF and JPEG (EXIF and XMP).
 - **File names of your own**, from those details and the number of the frame, and **a contact sheet** of the ticked frames, A4 or A3.

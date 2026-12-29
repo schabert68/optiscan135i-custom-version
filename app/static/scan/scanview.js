@@ -35,7 +35,7 @@ const bar = make("div", "sv-bar",
   zoomButtons("sv-zoom", "pass", "one line of the pass to one pixel of the screen (1); in a scan at 3600 dpi one pixel of the sensor, the grain as it was read. Drag the rectangle in the narrow strip") +
   '<span id="sv-pct" title="The size shown: 100 % is one line of the pass to one pixel of the screen. Pinch, or hold Cmd or Ctrl and scroll, to change it (up to 800 %)"></span>' +
   '<span class="seg"><button id="sv-loupe-on">Loupe</button></span>' +
-  '<span class="seg"><button id="sv-top" title="The strip along the top with the large picture under it, the film from left to right. Off: the strip stands at the left, the film from top to bottom">Strip on top</button></span>' +
+  '<span class="seg"><button id="sv-top" title="The strip along the top with the large picture under it, the film from left to right. Off: the strip stands at the left, the film from top to bottom. The same choice as in the Cut window">Strip on top</button></span>' +
   '<span class="seg"><button id="sv-follow" title="Follow the rows the scanner reads now. Drag or scroll the picture to look elsewhere">Follow</button></span>' +
   '<span id="sv-note" data-fit="elide"></span><span id="sv-gap"></span><span id="sv-name" data-fit="elide"></span>');
 const loupe = make("div", "sv-loupe", "<canvas></canvas><span></span>");
@@ -55,6 +55,7 @@ const MARGIN = 10, BAR = 40;       // the room round the pass shown whole; BAR h
 let across = pref("scanview-top", true) !== false;  // the strip on top, the film from left to right
 let TOP = across ? 0 : BAR;        // the buttons lie over the first lines of an upright pass; over a film that lies they have a row of their own
 document.documentElement.classList.toggle("strip-top", across);
+window.dispatchEvent(new Event("optiscan:strip-top"));
 const MOST = 8;                    // the largest zoom, times full size
 const LOUPE = 300, MAGS = [1, 2, 4];
 const TILE = 512, KEEP = 80, FLIGHTS = 3;  // pixels of a tile each way; tiles kept (about 1 MB each); requests at a time (the browser allows six to the server in all)
@@ -546,6 +547,7 @@ $("sv-top").onclick = () => {
   pointer = null;
   $("sv-top").classList.toggle("on", across);
   document.documentElement.classList.toggle("strip-top", across);
+  window.dispatchEvent(new Event("optiscan:strip-top"));  // the Cut table has the same two layouts (cutview.js)
   measure(); draw(); rest();
 };
 

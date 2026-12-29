@@ -308,6 +308,21 @@ body:has(#tabs) #app.bare { height: 100vh; }
 .cut-grip { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; background: var(--accent); border: 1px solid var(--line); box-sizing: border-box; pointer-events: none; }
 .cut-grip.tl, .cut-grip.t, .cut-grip.tr { top: 0; } .cut-grip.bl, .cut-grip.b, .cut-grip.br { top: 100%; } .cut-grip.l, .cut-grip.r { top: 50%; }
 .cut-grip.tl, .cut-grip.l, .cut-grip.bl { left: 0; } .cut-grip.tr, .cut-grip.r, .cut-grip.br { left: 100%; } .cut-grip.t, .cut-grip.b { left: 50%; }
+/* The strip on top (the button of that name, scanview.js; html.strip-top): the strip along the top, turned a quarter as a whole with
+   its boxes, the chosen frame under it, the row of frames at the bottom. strip-far (cut.js): turned the other way, where that
+   puts the photographs upright. The number and the x of a box are turned back and stand in its upper corners. */
+html.strip-top #app.tab-cut { --sv-long: calc(100vw - 280px - 24px); --sv-thick: clamp(64px, calc((100vw - 304px) * .1437), 24vh); grid-template-columns: 280px minmax(0, 1fr) 0; grid-template-rows: calc(var(--sv-thick) + 20px) minmax(0, 1fr) var(--row-frames, 110px) !important; }
+html.strip-top #app.tab-cut:has(#filmstrip.off) { --row-frames: 0px; }
+html.strip-top #app.tab-cut #controls { grid-row: 1 / 4; }
+html.strip-top #app.tab-cut #strip { grid-column: 2; grid-row: 1; position: relative; padding: 0; overflow: hidden; }
+html.strip-top #app.tab-cut #strip-box { --sv-len: min(var(--sv-long), calc(var(--sv-thick) / var(--strip-ratio, .1437))); position: absolute; left: 50%; top: 50%; height: var(--sv-len); width: calc(var(--sv-len) * var(--strip-ratio, .1437)); aspect-ratio: auto; transform: translate(-50%, -50%) rotate(-90deg); }
+html.strip-top.strip-far #app.tab-cut #strip-box { transform: translate(-50%, -50%) rotate(90deg); }
+html.strip-top #app.tab-cut #cut-view { grid-column: 2; grid-row: 2; border-left: 0; border-top: 1px solid var(--line); }
+html.strip-top #app.tab-cut #filmstrip { grid-column: 2; grid-row: 3; }
+html.strip-top #app.tab-cut .cut-box > span { left: auto; right: 2px; top: 5px; width: 1.2em; height: 1.2em; line-height: 1.2em; text-align: center; overflow: visible; white-space: nowrap; max-width: none; transform: rotate(90deg); }
+html.strip-top #app.tab-cut .cut-x { top: auto; bottom: 3px; right: 3px; }
+html.strip-top.strip-far #app.tab-cut .cut-box > span { right: auto; left: 2px; top: auto; bottom: 5px; transform: rotate(-90deg); }
+html.strip-top.strip-far #app.tab-cut .cut-x { right: auto; left: 3px; bottom: auto; top: 3px; }
 /* One small set of bars per frame, for comparison (quality.js) */
 #q-sets:empty { display: none; }
 #q-sets { margin: 4px 0 6px; }

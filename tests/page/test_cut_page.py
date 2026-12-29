@@ -23,7 +23,7 @@ const node = () => {
 };
 const $$ = (id) => (nodes[id] ??= node());
 let chosenFrame = 1;
-globalThis.document = { getElementById: $$, createElement: node, querySelectorAll: () => [],
+globalThis.document = { documentElement: node(), getElementById: $$, createElement: node, querySelectorAll: () => [],
   querySelector: (s) => (s.startsWith("#strip-box .win") ? { dataset: { n: String(chosenFrame) } } : null) };
 globalThis.window = { devicePixelRatio: 1, addEventListener: (type, f) => { heard[type] = f; }, removeEventListener() {}, dispatchEvent() {} };
 globalThis.MutationObserver = class { constructor(f) { observers.push(f); } observe() {} };

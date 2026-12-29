@@ -3,6 +3,10 @@
 // the units of frames.find_windows: first line, line after the last, first pixel, pixel after the last), /api/scan
 // (the size of the strip picture). Away from the cut table nothing here touches the strip.
 //
+// With "Strip on top" (scanview.js, the class "strip-top" of the document) the strip lies along the top, turned a quarter as a
+// whole by style.css: to the left, or to the right ("strip-far") where that puts most photographs upright. The boxes are
+// counted in the upright strip as ever; only the pointer (spot) and the shape of the cursor are turned.
+//
 // In the strip: drag a box by its body to move it (along and across the pass), drag its top or bottom edge to resize it
 // along the pass and its left or right edge to resize it across; a small x or the Delete key removes the selected box;
 // dragging on an empty part adds a box (along the pass as dragged, across as the other boxes have it). Split cuts the
@@ -142,7 +146,11 @@ function pick(px, py, r) {
   return inside;
 }
 const CURSORS = { move: "move", top: "ns-resize", bottom: "ns-resize", left: "ew-resize", right: "ew-resize" };
-const cursorOf = (zone) => (zone && !zone.includes("-") ? CURSORS[zone] : zone ? (zone === "top-left" || zone === "bottom-right" ? "nwse-resize" : "nesw-resize") : "crosshair");
+const cursorOf = (zone) => {
+  const c = uprightCursor(zone);
+  return lies() ? { "ns-resize": "ew-resize", "ew-resize": "ns-resize", "nwse-resize": "nesw-resize", "nesw-resize": "nwse-resize" }[c] ?? c : c;
+};
+const uprightCursor = (zone) => (zone && !zone.includes("-") ? CURSORS[zone] : zone ? (zone === "top-left" || zone === "bottom-right" ? "nwse-resize" : "nesw-resize") : "crosshair");
 
 const toLines = (py, r) => (py / r.height) * strip.height * cut.kl;
 const toPixels = (px, r) => {
@@ -150,14 +158,34 @@ const toPixels = (px, r) => {
   return (cut.flipped ? sw - s : s) * cut.kp;
 };
 
+const lies = () => document.documentElement.classList.contains("strip-top");
+const far = () => document.documentElement.classList.contains("strip-far");
+// Where the pointer is on the strip as it stands upright (px, py), and the size of that (r).
+function spot(e) {
+  const b = layer.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  if (!lies()) return { px: x, py: y, r: b };
+  const r = { width: b.height, height: b.width };
+  return far() ? { px: y, py: b.width - x, r } : { px: b.height - y, py: x, r };
+}
+// Which way the strip lies: the way that puts most of its photographs upright (their turns are counted from the film with
+// its first line at the left). Settled when the table is shown, so that turning one frame does not turn the strip under the hand.
+function lay() {
+  let left = 0, right = 0;
+  for (const w of document.querySelectorAll("#strip-box .win")) {
+    const t = window.optiscanTurn?.(+w.dataset.n) ?? 0;
+    if (t === 0) left += 1; else if (t === 180) right += 1;
+  }
+  document.documentElement.classList.toggle("strip-far", right > left);
+}
+
 function down(e) {
   if (e.button !== 0) return;
-  const r = layer.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const { px, py, r } = spot(e);
   const hit = pick(px, py, r);
   layer.setPointerCapture(e.pointerId);
   if (hit) {
     selected = hit.i;
-    drag = { kind: hit.zone, i: hit.i, line: toLines(py, r), pix: toPixels(px, r), start: { ...boxes[hit.i] }, x: e.clientX, y: e.clientY, moved: false };
+    drag = { kind: hit.zone, i: hit.i, line: toLines(py, r), pix: toPixels(px, r), start: { ...boxes[hit.i] }, x: e.clientX, y: e.clientY, moved: false, at: [px, py], go: [px, py] };
   } else {
     const across = boxes.length ? [boxes[0].y0, boxes[0].y1] : [Math.round(942 * cut.pixels / 5184), Math.round(4432 * cut.pixels / 5184)];
     const line = Math.round(toLines(py, r));
@@ -168,8 +196,9 @@ function down(e) {
   draw();
 }
 
+const FINE = 0.2;  // with Shift a box goes this much of the way of the pointer: a strip that lies is small
 function move(e) {
-  const r = layer.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  let { px, py, r } = spot(e);
   if (!drag) {
     const hit = pick(px, py, r);
     layer.style.cursor = cursorOf(hit?.zone);
@@ -177,6 +206,12 @@ function move(e) {
   }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < CLICK) return;  // still a click: the box stays where it is
   drag.moved = true;
+  if (drag.go) {
+    const k = e.shiftKey ? FINE : 1, [x, y] = drag.at;
+    drag.at = [px, py];
+    drag.go = [drag.go[0] + (px - x) * k, drag.go[1] + (py - y) * k];
+    [px, py] = drag.go;
+  }
   const b = boxes[drag.i], s = drag.start, line = toLines(py, r), dl = line - drag.line;
   if (drag.kind === "new") {
     b.x0 = Math.round(clamp(Math.min(drag.line, line), 0, cut.lines)); b.x1 = Math.round(clamp(Math.max(drag.line, line), 0, cut.lines));
@@ -373,9 +408,10 @@ async function start() {
     layer.addEventListener("pointerup", up);
     layer.addEventListener("pointercancel", up);
     layer.addEventListener("dblclick", (e) => {  // into the editing of that frame
-      const r = layer.getBoundingClientRect(), hit = pick(e.clientX - r.left, e.clientY - r.top, r);
+      const { px, py, r } = spot(e), hit = pick(px, py, r);
       if (hit && !pending && !sending) { choose(numbers()[hit.i]); document.querySelector('#tabs [data-tab="edit"]')?.click(); }
     });
+    lay();
     $("strip-box").append(layer);
     $("strip-box").classList.add("cutting");
     window.addEventListener("keydown", key, true);
@@ -384,9 +420,13 @@ async function start() {
     selected = Math.max(0, +(document.querySelector("#strip-box .win.on")?.dataset.n || 1) - 1);
     draw();
     // the table opens on the chosen frame: in a scan frame by frame the first one may lie far down the pass
-    requestAnimationFrame(() => layer?.querySelector(".cut-box.on, .cut-box")?.scrollIntoView({ block: "center" }));
+    requestAnimationFrame(() => !lies() && layer?.querySelector(".cut-box.on, .cut-box")?.scrollIntoView({ block: "center" }));
   } finally { starting = false; }
 }
+window.addEventListener("optiscan:strip-top", () => {  // the strip lies or stands now: all of it in view, or the chosen frame
+  if (!layer) return;
+  if (lies()) $("strip").scrollTop = $("strip").scrollLeft = 0; else layer.querySelector(".cut-box.on")?.scrollIntoView({ block: "center" });
+});
 function stop() {
   layer?.remove();
   layer = null;
@@ -401,7 +441,7 @@ window.addEventListener("optiscan:frame", (e) => {  // also by a key, or by the 
   const i = numbers().indexOf(e.detail?.frame);
   if (i >= 0 && i !== selected) { selected = i; layer.querySelector(".cut-box.on")?.classList.remove("on"); }
   draw();
-  layer.querySelector(".cut-box.on")?.scrollIntoView({ block: "nearest" });
+  if (!lies()) layer.querySelector(".cut-box.on")?.scrollIntoView({ block: "nearest" });
 });
 watch();
 

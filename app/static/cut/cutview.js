@@ -1,4 +1,4 @@
-// The right half of the cut table: the chosen frame as it is cut now, whole ("Fit") or at full size ("100 %", one
+// The right half of the cut table (the lower part with the strip on top): the chosen frame as it is cut now, whole ("Fit") or at full size ("100 %", one
 // pixel of the scan to one of the screen), with a small window that shows and sets the place the full size view shows.
 // The frame is one picture moved about by the page itself, so dragging, the wheel and the small window answer at
 // once: the frame's preview stands stretched until the server's full-size render of the part in view
@@ -28,7 +28,13 @@ let mode = 1 / dpr();  // the view opens at full size
 const bar = $("cut-view-bar");
 bar.innerHTML = zoomButtons("cut-zoom", "frame", "one pixel of the scan to one of the screen; a double click on the picture goes there and back", false) +
   '<span id="cut-view-zoom" title="The size shown: 100 % is one pixel of the scan to one of the screen. Pinch, or hold Cmd or Ctrl and scroll, to change it (up to 800 %)"></span>' +
-  '<span class="seg"><button id="cut-loupe-on" title="Loupe: a window by the pointer over the large picture shows the place under it at full size, and closer when the picture itself is that large already. Alt and the wheel change it to 200 and 400 %">Loupe</button></span>';
+  '<span class="seg"><button id="cut-loupe-on" title="Loupe: a window by the pointer over the large picture shows the place under it at full size, and closer when the picture itself is that large already. Alt and the wheel change it to 200 and 400 %">Loupe</button></span>' +
+  '<span class="seg"><button id="cut-top" title="The strip along the top with the chosen frame under it. Off: the strip stands at the left. The same choice as in the Scan window">Strip on top</button></span>';
+// The strip on top or at the left: the switch of the Scan window (scanview.js), which keeps the choice and says when it changes.
+const markTop = () => $("cut-top").classList.toggle("on", document.documentElement.classList.contains("strip-top"));
+$("cut-top").onclick = () => $("sv-top")?.click();
+window.addEventListener("optiscan:strip-top", () => { markTop(); if (shown() && frame) { place(); sharpen(); } });
+markTop();
 const loupe = document.createElement("div");
 loupe.id = "cut-loupe"; loupe.hidden = true; loupe.dataset.fit = "float";
 stage.dataset.tip = "";  // no hint over the picture: it would lie on it
