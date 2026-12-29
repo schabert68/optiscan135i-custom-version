@@ -104,7 +104,7 @@ server and read by `shared/prefs.js`.
 | `calibration.js` | "Calibration": what is stored about the sensor, and the two ways to make it anew. |
 | `room.js` | Free room on the disk, and the window that lists and removes scans that are only earlier copies. |
 | `live.css` | Styles of what the scanner is doing while it works. |
-| `scanview.css` | Styles of the large picture and the narrow column beside it. |
+| `scanview.css` | Styles of the large picture and the strip above or beside it. |
 
 ### cut/ (the Cut table)
 

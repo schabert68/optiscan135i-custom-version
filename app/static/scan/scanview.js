@@ -12,6 +12,10 @@
 // same tiles. Where the server has no such crops everything works on the base picture, soft. A pass under way has
 // them too (a scan at both rows of the sensor from its sensor files, app/scanning/livepicture.py raw_window): a tile that still
 // has lines to come (the header X-More) holds the part read so far and is asked for again.
+// The strip on top (the button "Strip on top", remembered; on at first): the column lies along the top of the window and
+// the large picture under it, both with the film from left to right. Everything here still counts in the upright pass,
+// as if the view stood on its side: only the drawing (turnTo), the pointer (local), the moves (pan) and the size of the view
+// (measure) are turned, a quarter to the left, so nothing is mirrored. The column is turned by scanview.css.
 // Its contacts with the rest of the page: the boxes of the frames in #strip-box (where the frames are, which is
 // chosen; a frame is chosen by clicking its box, as everywhere), the class of #app (which window is shown, black
 // and white film), the class "living" of #strip-box and the canvas #live, #strip-img, the events "optiscan:frame",
@@ -28,9 +32,10 @@ const make = (tag, id, html = "") => { const el = document.createElement(tag); e
 // ---------- what the view is made of ----------
 const picture = make("canvas", "sv-pass");
 const bar = make("div", "sv-bar",
-  zoomButtons("sv-zoom", "pass", "one line of the pass to one pixel of the screen (1); in a scan at 3600 dpi one pixel of the sensor, the grain as it was read. Drag the rectangle in the pass on the left") +
+  zoomButtons("sv-zoom", "pass", "one line of the pass to one pixel of the screen (1); in a scan at 3600 dpi one pixel of the sensor, the grain as it was read. Drag the rectangle in the narrow strip") +
   '<span id="sv-pct" title="The size shown: 100 % is one line of the pass to one pixel of the screen. Pinch, or hold Cmd or Ctrl and scroll, to change it (up to 800 %)"></span>' +
   '<span class="seg"><button id="sv-loupe-on">Loupe</button></span>' +
+  '<span class="seg"><button id="sv-top" title="The strip along the top with the large picture under it, the film from left to right. Off: the strip stands at the left, the film from top to bottom">Strip on top</button></span>' +
   '<span class="seg"><button id="sv-follow" title="Follow the rows the scanner reads now. Drag or scroll the picture to look elsewhere">Follow</button></span>' +
   '<span id="sv-note" data-fit="elide"></span><span id="sv-gap"></span><span id="sv-name" data-fit="elide"></span>');
 const loupe = make("div", "sv-loupe", "<canvas></canvas><span></span>");
@@ -46,14 +51,17 @@ const ctx = picture.getContext("2d"), glass = loupe.querySelector("canvas"), gla
 const HEAD = "The pass, large and raw: the negative as the sensor read it (the frames are developed in Cut and in Edit). ";
 const HANDS = "Drag: move. Wheel: along the pass. Pinch, or Cmd/Ctrl and the wheel: zoom. Click: full size at that place. Right click: back to the size before. Double click: back to the width of the pass. Arrows move, 1 is 100 %, 0 or F the width, PageUp and PageDown the frame before and after.";
 
-const MARGIN = 10, TOP = 40;       // the room round the pass shown whole; TOP holds the buttons
+const MARGIN = 10, BAR = 40;       // the room round the pass shown whole; BAR holds the buttons
+let across = pref("scanview-top", true) !== false;  // the strip on top, the film from left to right
+let TOP = across ? 0 : BAR;        // the buttons lie over the first lines of an upright pass; over a film that lies they have a row of their own
+document.documentElement.classList.toggle("strip-top", across);
 const MOST = 8;                    // the largest zoom, times full size
 const LOUPE = 300, MAGS = [1, 2, 4];
 const TILE = 512, KEEP = 80, FLIGHTS = 3;  // pixels of a tile each way; tiles kept (about 1 MB each); requests at a time (the browser allows six to the server in all)
 const dpr = () => window.devicePixelRatio || 1;
 // How a frame of the column is turned to stand upright, degrees clockwise. main.js counts from the frame lying along the
 // film, its first line at the left (develop.orient); in the column that line is at the top, three quarters of a turn away.
-const turnOf = (n) => { const t = window.optiscanTurn?.(n); return t === undefined ? 0 : (t + 270) % 360; };
+const turnOf = (n) => { const t = window.optiscanTurn?.(n); return t === undefined ? 0 : (t + (across ? 0 : 270)) % 360; };
 const within = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const shown = () => app.classList.contains("tab-scan") && app.style.display !== "none";
 const wins = () => [...box.querySelectorAll(".win")];
@@ -120,7 +128,12 @@ function findSource() {
   view.classList.toggle("live", !!src?.live);
   empty.textContent = src ? "" : info?.name && !info.ready ? "Reading the scan…" : "No pass here yet. Connect the scanner and press Preview or Scan.";
   $("sv-follow").classList.toggle("on", follow);
-  if (src) { document.documentElement.style.setProperty("--sv-pass", `${span().P * src.wide} / ${span().L}`); describe(); }
+  if (src) {
+    const root = document.documentElement.style, wide = span().P * src.wide;
+    root.setProperty("--sv-pass", `${wide} / ${span().L}`);
+    root.setProperty("--sv-ratio", wide / span().L);
+    describe();
+  }
   else { $("sv-name").textContent = ""; patch.hidden = true; loupe.hidden = true; }
   measure();
   if (chosenAway && frames.length) {
@@ -178,7 +191,8 @@ view.dataset.tip = "";
 // ---------- where the pass lies in the view, how large ----------
 function measure() {
   const r = view.getBoundingClientRect();
-  rect = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
+  rect = across ? { left: r.left, top: r.top + BAR, width: Math.max(1, r.height - BAR), height: Math.max(1, r.width) }  // on its side
+    : { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
   const bw = box.clientWidth, bh = box.clientHeight;
   frames = src && !src.live && bw && bh ? wins().filter((w) => w.offsetWidth).map((w) => ({ n: +w.dataset.n, on: w.classList.contains("on"), x: w.offsetLeft / bw, y: w.offsetTop / bh, w: w.offsetWidth / bw, h: w.offsetHeight / bh })) : [];
   if (settle && frames.length) {
@@ -263,7 +277,7 @@ function place() {
   let x, y;
   if (w <= rect.width) { cx = 0.5; x = (rect.width - w) / 2; }
   else { cx = within(cx, rect.width / 2 / w, 1 - rect.width / 2 / w); x = rect.width / 2 - cx * w; }
-  if (h <= room) { cy = 0.5; y = TOP + (room - h) / 2 - (mode === "whole" ? MARGIN / 2 : 0); }
+  if (h <= room) { cy = 0.5; y = TOP + (room - h) / 2 - (mode === "whole" && !across ? MARGIN / 2 : 0); }
   else {
     if (src.live && follow) cy = (rect.height / 2 - (rect.height * (sensor?.back ? 0.2 : 0.8) - ((sensor ? sensor.row : rows) / src.H) * h)) / h;  // the rows being read low in the view, what was read above them; a backward pass: high, what was read below
     cy = within(cy, (rect.height / 2 - TOP) / h, 1 - rect.height / 2 / h);  // the first lines clear of the buttons
@@ -287,7 +301,7 @@ function place() {
 function zoomTo(to, x, y) {
   if (!src) return;
   place();  // where the pass lies now
-  const k = dpr(), px = (x ?? rect.left + rect.width / 2) - rect.left, py = (y ?? rect.top + rect.height / 2) - rect.top;
+  const k = dpr(), p = x === undefined ? { x: rect.width / 2, y: rect.height / 2 } : local({ clientX: x, clientY: y }), px = p.x, py = p.y;
   const fx = (px - at.x) / at.w, fy = (py - at.y) / at.h;  // the place of the pass under the point
   if (typeof to === "number") { const z = within(to / k, wholeZoom(), MOST / k); mode = z <= wholeZoom() * 1.001 ? "whole" : z; } else mode = to;
   const z = scale(), w = span().P * z * src.wide, h = span().L * z;
@@ -300,6 +314,9 @@ function zoomBy(factor, x, y) {
   zoomTo(times, x, y);
 }
 function move(dx, dy) { if (!src) return; loose(); cx += dx / at.w; cy += dy / at.h; draw(); rest(); }
+// The same for a way on the screen, to the right and down.
+const lying = (dx, dy) => (across ? [-dy, dx] : [dx, dy]);
+const pan = (dx, dy) => move(...lying(dx, dy));
 function loose() { if (follow) { follow = false; $("sv-follow").classList.remove("on"); } }
 function goFrame(n) {
   const f = frames.find((q) => q.n === n);
@@ -341,9 +358,12 @@ function render(c, ox, oy, sx, sy, cw, ch, exact) {
     t.used = ++clock;
   }
 }
+// What is drawn upright into a canvas of `cw` (its height then) lies, the first line at the left.
+const turnTo = (c, cw) => (across ? c.setTransform(0, -1, 1, 0, 0, cw) : c.setTransform(1, 0, 0, 1, 0, 0));
 function paint() {
-  const k = dpr(), cw = Math.round(rect.width * k), ch = Math.round(rect.height * k), s = span();
-  if (picture.width !== cw || picture.height !== ch) { picture.width = cw; picture.height = ch; }
+  const k = dpr(), cw = Math.round(rect.width * k), ch = Math.round(rect.height * k), s = span(), [W, H] = across ? [ch, cw] : [cw, ch];
+  if (picture.width !== W || picture.height !== H) { picture.width = W; picture.height = H; }
+  turnTo(ctx, cw);
   ctx.fillStyle = "#333";
   ctx.fillRect(0, 0, cw, ch);
   const ox = at.x * k, oy = at.y * k, sx = (at.w * k) / s.P, sy = (at.h * k) / s.L;
@@ -497,6 +517,7 @@ function paintLoupe() {
   if (!p) return;
   const d = Math.round(LOUPE * dpr());
   if (glass.width !== d) glass.width = glass.height = d;
+  turnTo(glassCtx, d);
   glassCtx.fillStyle = "#222";
   glassCtx.fillRect(0, 0, d, d);
   const m = loupeMag(), sy = m, sx = m * src.wide;  // one line of the pass to `m` pixels of the screen
@@ -504,7 +525,7 @@ function paintLoupe() {
   const wait = sharper() && loupeTiles().some((j) => !tiles.has(j.key) && !(missing.get(j.key) > performance.now()));
   loupe.lastChild.textContent = `${m * 100} %${wait ? " · loading…" : src.kl > 1 && !loupeTiles().some((j) => tiles.has(j.key)) ? " · soft" : ""}`;
   loupe.classList.toggle("wait", wait);
-  const [lx, ly] = loupeSpot(pointer.x, pointer.y, rect);
+  const [lx, ly] = loupeSpot(pointer.cx - rect.left, pointer.cy - rect.top + (across ? BAR : 0), { width: view.clientWidth, height: view.clientHeight });
   loupe.style.transform = `translate(${lx}px, ${ly}px)`;
 }
 function setLoupe(on) {
@@ -514,6 +535,19 @@ function setLoupe(on) {
 }
 $("sv-loupe-on").onclick = () => { setLoupe(!loupeOn); setPref("scanview-loupe", loupeOn); };
 setLoupe(loupeOn);
+
+// The strip on top or at the left: the same place of the pass stays in the middle, at the same size (its width or the whole
+// of it anew).
+$("sv-top").classList.toggle("on", across);
+$("sv-top").onclick = () => {
+  across = !across;
+  setPref("scanview-top", across);
+  TOP = across ? 0 : BAR;
+  pointer = null;
+  $("sv-top").classList.toggle("on", across);
+  document.documentElement.classList.toggle("strip-top", across);
+  measure(); draw(); rest();
+};
 
 // ---------- while the scanner works ----------
 $("sv-follow").onclick = () => { follow = true; $("sv-follow").classList.add("on"); draw(); rest(); };
@@ -540,7 +574,11 @@ window.addEventListener("optiscan:live-reset", () => { passes += 1; rows = 0; if
 
 // ---------- the mouse, the wheel, the keys ----------
 for (const b of bar.querySelectorAll("#sv-zoom button")) b.onclick = () => zoomTo(+b.dataset.v || b.dataset.v);
-const local = (e) => ({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+// A place of the screen in the view (x, y: of the view on its side where the film lies; cx, cy: of the screen).
+function local(e) {
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  return { x: across ? rect.width - y : x, y: across ? x : y, cx: e.clientX, cy: e.clientY };
+}
 view.addEventListener("pointerdown", (e) => {
   if (e.button || !src || e.target.closest("#sv-bar")) return;
   e.preventDefault();
@@ -553,7 +591,8 @@ view.addEventListener("pointermove", (e) => {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     if (!drag.moved) { drag.moved = true; view.classList.add("held"); loose(); }
-    cx = drag.cx - dx / at.w; cy = drag.cy - dy / at.h;
+    const [vx, vy] = lying(dx, dy);
+    cx = drag.cx - vx / at.w; cy = drag.cy - vy / at.h;
     draw(); rest();
     return;
   }
@@ -606,7 +645,8 @@ view.addEventListener("wheel", (e) => {  // a pinch on the trackpad comes as the
   if (!src) return;
   if (e.altKey) return magnify(e);
   if (e.ctrlKey || e.metaKey) return zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
-  move(e.deltaX, e.deltaY);
+  if (across && at.w <= rect.width + 1) pan(e.deltaX + e.deltaY, 0);  // the whole width of the film is in view: a plain wheel goes along it
+  else pan(e.deltaX, e.deltaY);
 }, { passive: false });
 let pinch = 1;  // Safari and the Mac application's web view report a pinch as gesture events
 view.addEventListener("gesturestart", (e) => { e.preventDefault(); pinch = 1; });
@@ -618,7 +658,8 @@ view.addEventListener("gestureend", (e) => e.preventDefault());
 function navTo(e) {
   const r = box.getBoundingClientRect();
   loose();
-  [cx, cy] = onFilm((e.clientX - navDrag.dx - r.left) / r.width, (e.clientY - navDrag.dy - r.top) / r.height);
+  const x = (e.clientX - navDrag.dx - r.left) / r.width, y = (e.clientY - navDrag.dy - r.top) / r.height;
+  [cx, cy] = across ? onFilm(1 - y, x) : onFilm(x, y);
   draw(); rest();
 }
 function navStart(e, grab) {
@@ -664,10 +705,10 @@ window.addEventListener("keydown", (e) => {
   if (!shown() || !src || e.metaKey || e.ctrlKey || e.altKey || typing() || document.querySelector("dialog[open]") || chosenKey(e)) return;
   const code = e.code.replace(/^Numpad(\d)$/, "Digit$1"), far = e.shiftKey ? 400 : 80;
   const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[code];
-  if (code === "Digit1" && !e.shiftKey) zoomTo(1, pointer ? pointer.x + rect.left : undefined, pointer ? pointer.y + rect.top : undefined);
+  if (code === "Digit1" && !e.shiftKey) zoomTo(1, pointer?.cx, pointer?.cy);
   else if ((code === "Digit0" || code === "KeyF") && !e.shiftKey) zoomTo("width");
   else if ((code === "PageUp" || code === "PageDown") && !src.live) step(code === "PageUp" ? -1 : 1);
-  else if (arrow && (arrow[0] ? at.w > rect.width + 1 : at.h > rect.height - TOP + 1)) move(arrow[0] * far, arrow[1] * far);
+  else if (arrow && (!!arrow[0] !== across ? at.w > rect.width + 1 : at.h > rect.height - TOP + 1)) pan(arrow[0] * far, arrow[1] * far);
   else return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -675,8 +716,8 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("optiscan:view", (e) => {  // the keys of the picture (keys.js), which work in every window
   if (!shown() || !src) return;
-  const w = rect.width * 0.2, h = rect.height * 0.2, go = { left: [-w, 0], right: [w, 0], up: [0, -h], down: [0, h] }[e.detail];
-  if (go) move(...go);
+  const w = view.clientWidth * 0.2, h = view.clientHeight * 0.2, go = { left: [-w, 0], right: [w, 0], up: [0, -h], down: [0, h] }[e.detail];
+  if (go) pan(...go);
   else if (e.detail === "whole" || e.detail === "full") zoomTo(e.detail === "full" ? 1 : "whole");
   else zoomBy(e.detail === "in" ? 1.25 : 0.8);
 });
