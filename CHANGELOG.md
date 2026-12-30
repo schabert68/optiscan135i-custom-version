@@ -3,6 +3,11 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.0.1
+
+- **Mark dust and Scan twice are for single images only.** Their two boxes under "Whole strip, high resolution" are gone: that scan is one plain
+  pass. Both are in the table of the frames, a box for each image, once a Preview has found them.
+
 ## OptiScan 135i 1.0.0
 
 OptiScan 135i is a modified version of NordicLab's OptiScan 135 0.3.6, with a name and versions of its own. Its settings and scans are those of

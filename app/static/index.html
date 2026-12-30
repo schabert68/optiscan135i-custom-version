@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
-<title>OptiScan 135i 1.0.0</title>
+<title>OptiScan 135i 1.0.1</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="shared/style.css">
 <link rel="stylesheet" href="scan/live.css">
@@ -12,7 +12,7 @@
 <script type="application/json" id="prefs">{}</script>
 </head>
 <body>
-<nav id="tabs"><div id="logo" title="OptiScan 135i 1.0.0: a driver and film editor for the Plustek OpticFilm 135i. A modified version of NordicLab's OptiScan 135"><b>OptiScan</b><i>135i</i><span class="lab">1.0.0</span></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="scanned-note" hidden></a><a id="room-note" hidden title="There is little room left on the disk of the scans: see which scans are only earlier copies and can go"></a><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a><a id="cloud-note" hidden title="The scans folder is kept by a cloud service, which may take scans off this disk: open the settings"></a></nav>
+<nav id="tabs"><div id="logo" title="OptiScan 135i 1.0.1: a driver and film editor for the Plustek OpticFilm 135i. A modified version of NordicLab's OptiScan 135"><b>OptiScan</b><i>135i</i><span class="lab">1.0.1</span></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="scanned-note" hidden></a><a id="room-note" hidden title="There is little room left on the disk of the scans: see which scans are only earlier copies and can go"></a><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a><a id="cloud-note" hidden title="The scans folder is kept by a cloud service, which may take scans off this disk: open the settings"></a></nav>
 <iframe id="dust-tab" title="Dust and scratches" hidden></iframe>
 <div id="busy">Loading…</div>
 <div id="app" class="tab-scan">
@@ -30,9 +30,7 @@
       <div id="sc-whole" hidden>
         <h3 class="step" title="The highest resolution of this scanner: both rows of its sensor, 7200 dpi, over the whole holder">Whole strip, high resolution</h3>
         <div class="row"><label title="From 3600 to 7200. The scanner has nothing between 3600 and 7200: it reads the film at 7200, and the files are made to this resolution from that"><span>Resolution (dpi)</span> <input type="number" id="sc-whole-dpi" min="3600" max="7200" step="1" value="4500"></label></div>
-        <label class="tick" title="New, first run on a real scanner still to come. After the scan the holder goes once more over the strip, by infrared light alone, and Dust marks what that shows when you first open a frame there. Adds two to three minutes. Colour film only: not for black and white"><input type="checkbox" id="sc-whole-infrared"> Mark dust by infrared</label>
-        <label class="tick" title="New, first run on a real scanner still to come. The strip is scanned twice and the two are averaged: about a third less noise, as from twice the exposure, for dense negatives and dark slides. Doubles the time, and takes 18 GB of room while it is made. Turn it off for a quick scan"><input type="checkbox" id="sc-whole-twice"> Scan twice for cleaner shadows</label>
-        <div class="row"><button id="sc-whole-go" class="big" title="Reads the whole holder at 7200 dpi, both rows of the sensor, at exposure 1, with what is ticked above. Straight after Connect, before any Preview. About ten minutes, and 9 GB of room on the disk while it is made">Scan the whole strip</button></div>
+        <div class="row"><button id="sc-whole-go" class="big" title="Reads the whole holder at 7200 dpi, both rows of the sensor, at exposure 1, in one pass. Mark dust and Scan twice are for single images: Preview, then the table of the frames. Straight after Connect, before any Preview. About ten minutes, and 9 GB of room on the disk while it is made">Scan the whole strip</button></div>
         <div id="sc-whole-note" class="note"></div>
       </div>
       <div id="sc-where" class="note empty"><span data-fit="elide"></span><a href="#" title="Show this folder in the Finder">Show</a></div>
