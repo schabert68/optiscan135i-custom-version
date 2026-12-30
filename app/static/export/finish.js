@@ -85,6 +85,8 @@ const WORDS = ["name", "film", "camera", "date"];  // those with a field under t
 const TOKENS = [...WORDS, "scan", "frame"];
 const field = (k) => document.querySelector(`#ex-names-ask [data-word="${k}"] input`);
 const mine = () => pref("namesOwn", false) === true || !(pattern() in NAMES);  // a pattern of one's own may read as one of the list
+// as clean_pattern there: a word in brackets that is none of TOKENS is the person's own and stays, without its brackets
+const clean = (p) => p.split(new RegExp(`\\{\\s*(${TOKENS.join("|")})\\s*\\}`, "i")).map((s, i) => (i % 2 ? `{${s.toLowerCase()}}` : s.replace(/[{}]/g, ""))).join("").trim();
 // the name of one file, as app/scans/finish.py (file_name) makes it
 function fileName(p, words) {
   if (!p.includes("{frame}")) p += "-{frame}";
@@ -95,9 +97,9 @@ function drawExample() {
   const chosen = mine(), ask = chosen || pattern() !== "", typing = document.activeElement;
   $("ex-names").value = chosen ? "own" : pattern();
   $("ex-names-ask").hidden = !ask;
-  $("ex-names-line").hidden = !chosen;
+  $("ex-names-line").hidden = $("ex-names-add").hidden = !chosen;
   if (typing !== $("ex-names-own")) $("ex-names-own").value = pattern();
-  const p = chosen ? $("ex-names-own").value.trim() : pattern();  // as typed so far
+  const p = clean(chosen ? $("ex-names-own").value : pattern());  // as typed so far
   const words = { scan: of, frame: String(host.frame()?.label ?? host.frame()?.number ?? 1) };
   for (const k of WORDS) {
     const el = field(k);
@@ -106,11 +108,8 @@ function drawExample() {
     words[k] = el.value.trim();
   }
   words.date = own().date || words.date;
-  const odd = [...p.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).find((w) => !TOKENS.includes(w));
-  $("ex-names-note").textContent = !ask || !of ? "" : !p ? "Nothing written: the usual names are used."
-    : odd !== undefined ? `{${odd}} is not known. There are ${TOKENS.map((t) => `{${t}}`).join(" ")}.`
-    : /[{}]/.test(p.replace(/\{[^{}]*\}/g, "")) ? "A { or } stands alone."
-    : `Example: ${fileName(p, words) || `frame-${words.frame}`}` + (chosen ? `. The words to use: ${TOKENS.map((t) => `{${t}}`).join(" ")}` : "");
+  $("ex-names-note").textContent = !ask || !of ? "" : !p ? "Type a name above. Till then the usual names are used."
+    : `Example: ${fileName(p, words) || `frame-${words.frame}`}`;
 }
 
 // ---------- the start, and another scan ----------
@@ -172,10 +171,20 @@ export function begin(given) {
   $("ex-names").onchange = () => {
     const to = $("ex-names").value, was = pattern();
     setPref("namesOwn", to === "own");
-    setPref("names", to === "own" ? was || "{name}_{frame}" : to);
+    setPref("names", to === "own" ? was : to);
     drawExample();
   };
   $("ex-names-own").oninput = drawExample;
+  for (const b of $("ex-names-add").querySelectorAll("button")) b.onclick = () => {  // the word goes where the caret is, or was
+    const el = $("ex-names-own"), v = el.value, from = el.selectionStart ?? v.length, to = el.selectionEnd ?? from;
+    const before = v.slice(0, from), after = v.slice(to), join = (s) => s && !/[ _.\-]$/.test(s) ? "_" : "";
+    const word = `${join(before)}{${b.dataset.add}}${after && !/^[ _.\-]/.test(after) ? "_" : ""}`;
+    if (before.length + word.length + after.length > el.maxLength) return;
+    el.value = before + word + after;
+    el.setSelectionRange(from + word.length, from + word.length);
+    setPref("names", el.value.trim());
+    drawExample();
+  };
   $("ex-names-own").onchange = () => { setPref("names", $("ex-names-own").value.trim()); drawExample(); };
   const look = pref("sheet", {}) || {};
   $("ex-sheet-look").value = ["a4", "a4 black", "a3", "a3 black"].includes(look.look) ? look.look : "a4";

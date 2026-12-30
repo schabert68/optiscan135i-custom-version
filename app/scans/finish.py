@@ -169,17 +169,15 @@ def finished(picture: np.ndarray, f: dict) -> np.ndarray:
 # ---- the names of the files ----
 
 def clean_pattern(given) -> str:
-    """The pattern of the file names, "" for the names the program gives by itself. ValueError says what is wrong with it."""
+    """The pattern of the file names, "" for the names the program gives by itself. A word in brackets that is none of
+    TOKENS is the person's own, typed as the others are written: it stays, without its brackets. ValueError: no text, or too long."""
     if given in (None, ""):
         return ""
     if not isinstance(given, str) or len(given) > PATTERN:
         raise ValueError(f"names: a text of at most {PATTERN} characters")
-    for word in re.findall(r"\{([^{}]*)\}", given):
-        if word not in TOKENS:
-            raise ValueError("names: {%s} is not known; there are %s" % (word[:20], ", ".join("{%s}" % t for t in TOKENS)))
-    if re.search(r"[{}]", re.sub(r"\{[^{}]*\}", "", given)):
-        raise ValueError("names: a { or } stands alone")
-    return line_of_text(given, PATTERN)
+    parts = re.split(r"(?i)\{\s*(%s)\s*\}" % "|".join(TOKENS), given)  # every second one a word of TOKENS
+    out = "".join("{%s}" % p.lower() if i % 2 else re.sub(r"[{}]", "", p) for i, p in enumerate(parts))
+    return line_of_text(out, PATTERN)
 
 
 def plain(text: str) -> str:

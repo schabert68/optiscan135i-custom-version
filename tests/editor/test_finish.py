@@ -60,13 +60,14 @@ class Words(unittest.TestCase):
     def test_names(self):
         words = {"name": "Kip burn", "scan": "20261229-101500", "frame": 3, "film": "Ektar 100", "date": "2026-10"}
         for pattern, want in (("{name}_{film}_{frame}", "Kip burn_Ektar 100_3"), ("{name}", "Kip burn-3"), ("{name} {camera} {frame}", "Kip burn 3"),
-                              ("{camera}", "3"), ("../../{name}/{frame}", "Kip burn-3"), ("a:b*{frame}", "a-b-3"), ("...", "3")):
+                              ("{camera}", "3"), ("../../{name}/{frame}", "Kip burn-3"), ("a:b*{frame}", "a-b-3"), ("...", "3"),
+                              ("{kodak}_{mountains}_{001}", "kodak_mountains_001-3"), ("{ Name }{", "Kip burn-3"), ("a}b{{frame}}", "ab3"), ("{}", "3")):
             self.assertEqual(finish.file_name(finish.clean_pattern(pattern), words), want, pattern)
         self.assertEqual(finish.file_name("{name}-{frame}", {**words, "name": "{frame}/../x"}), "{frame}-..-x-3")
         self.assertEqual(finish.file_name("con", {"frame": 1}), "con-1")
         self.assertLessEqual(len(finish.file_name("{name}", {"name": "\u65e5" * 300, "frame": 12}).encode()), finish.NAME_BYTES)
         self.assertTrue(finish.file_name("{name}", {"name": "\u65e5" * 300, "frame": 12}).endswith("-12"))
-        for bad in ("{nope}", "{", "a}b", "x" * 200, 5, ["{frame}"]):
+        for bad in ("x" * 200, 5, ["{frame}"]):
             with self.assertRaises(ValueError):
                 finish.clean_pattern(bad)
 

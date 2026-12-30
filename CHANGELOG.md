@@ -3,6 +3,11 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.3
+
+- **A pattern of your own for the file names takes any words.** A word of your own in brackets, such as {kodak}, is taken as plain text. Before, the
+  export stopped with "is not known". Buttons put in the words the program fills in: Name, Film, Camera, Date and Number.
+
 ## OptiScan 135i 1.1.2
 
 - **File names in Export asks for its words where you choose it.** Every choice other than Usual names opens the fields it needs (Name, Film,

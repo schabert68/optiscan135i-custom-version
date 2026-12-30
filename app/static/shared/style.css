@@ -132,6 +132,10 @@ h3 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .text-field > input, .text-field > select { flex: 1; min-width: 0; }
 .fold input[type=text], #ex-names-ask input, #look-name { background: var(--line-soft); color: var(--text-hi); border: 1px solid var(--line); border-radius: 3px; font: inherit; padding: 2px 4px; min-width: 0; }
 #ex-names-ask[hidden], #ex-names-ask > [hidden], #look-ask[hidden] { display: none; }
+#ex-names-add { flex-wrap: wrap; align-items: center; gap: 3px; margin: 4px 0; }
+#ex-names-add > span { flex: none; color: var(--dim); font-size: 11px; margin-right: 2px; }
+#ex-names-add button { flex: 1 1 auto; padding: 0 4px; font-size: 11px; height: 22px; }
+#ex-names-add[hidden] { display: none; }
 #ex-names-note { overflow-wrap: anywhere; }
 #ex-names-note:empty, #fin-size:empty, #look-note:empty { display: none; }
 #ex-sheet-look { flex: 1; min-width: 0; }
