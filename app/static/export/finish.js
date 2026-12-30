@@ -81,15 +81,36 @@ function drawRoll() {
 }
 
 // ---------- the names of the files ----------
+const WORDS = ["name", "film", "camera", "date"];  // those with a field under the choice: the same as under Photo details
+const TOKENS = [...WORDS, "scan", "frame"];
+const field = (k) => document.querySelector(`#ex-names-ask [data-word="${k}"] input`);
+const mine = () => pref("namesOwn", false) === true || !(pattern() in NAMES);  // a pattern of one's own may read as one of the list
+// the name of one file, as app/scans/finish.py (file_name) makes it
+function fileName(p, words) {
+  if (!p.includes("{frame}")) p += "-{frame}";
+  for (const t of TOKENS) if (!words[t]) p = p.replace(new RegExp(`[ _.\\-]*\\{${t}\\}`, "g"), "");
+  return p.replace(/\{(\w+)\}/g, (_, w) => words[w] ?? "").normalize("NFC").replace(/[/\\:*?"<>|]+/g, "-").replace(/\s+/g, " ").replace(/^[ ._-]+|[ ._-]+$/g, "");
+}
 function drawExample() {
-  const p = pattern(), f = host.frame();
-  $("ex-names").value = p in NAMES ? p : "own";
-  $("ex-names-own").hidden = p in NAMES;
-  if (document.activeElement !== $("ex-names-own")) $("ex-names-own").value = p;
-  $("ex-names-note").hidden = p in NAMES && p === "";
-  const words = { ...kept.roll, date: own().date || kept.roll.date, scan: of, frame: f ? String(f.label ?? f.number) : "" };
-  const missing = [...p.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).filter((w) => w !== "frame" && w !== "scan" && !words[w]);
-  $("ex-names-note").textContent = !missing.length ? "" : `Left out, not filled in under Photo details: ${missing.join(", ")}.`;
+  const chosen = mine(), ask = chosen || pattern() !== "", typing = document.activeElement;
+  $("ex-names").value = chosen ? "own" : pattern();
+  $("ex-names-ask").hidden = !ask;
+  $("ex-names-line").hidden = !chosen;
+  if (typing !== $("ex-names-own")) $("ex-names-own").value = pattern();
+  const p = chosen ? $("ex-names-own").value.trim() : pattern();  // as typed so far
+  const words = { scan: of, frame: String(host.frame()?.label ?? host.frame()?.number ?? 1) };
+  for (const k of WORDS) {
+    const el = field(k);
+    el.parentElement.hidden = !of || !p.includes(`{${k}}`);
+    if (typing !== el) el.value = kept.roll[k] || "";
+    words[k] = el.value.trim();
+  }
+  words.date = own().date || words.date;
+  const odd = [...p.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]).find((w) => !TOKENS.includes(w));
+  $("ex-names-note").textContent = !ask || !of ? "" : !p ? "Nothing written: the usual names are used."
+    : odd !== undefined ? `{${odd}} is not known. There are ${TOKENS.map((t) => `{${t}}`).join(" ")}.`
+    : /[{}]/.test(p.replace(/\{[^{}]*\}/g, "")) ? "A { or } stands alone."
+    : `Example: ${fileName(p, words) || `frame-${words.frame}`}` + (chosen ? `. The words to use: ${TOKENS.map((t) => `{${t}}`).join(" ")}` : "");
 }
 
 // ---------- the start, and another scan ----------
@@ -140,14 +161,22 @@ export function begin(given) {
   };
   $("fin-caption").onchange = () => set({ caption: $("fin-caption").value });
   $("fin-date").onchange = () => { set({ date: $("fin-date").value.trim() }); told($("fin-date")); };
-  for (const k of ROLL) $(`roll-${k}`).onchange = () => {
-    kept.roll = { ...kept.roll, [k]: $(`roll-${k}`).value };
+  const said = (k, el) => {
+    kept.roll = { ...kept.roll, [k]: el.value };
     later({ roll: kept.roll }, 0);
-    if (k === "date") told($("roll-date"));
+    if (k === "date") told(el);
+    drawRoll();
+  };
+  for (const k of ROLL) $(`roll-${k}`).onchange = () => said(k, $(`roll-${k}`));
+  for (const k of WORDS) { field(k).onchange = () => said(k, field(k)); field(k).oninput = drawExample; }
+  $("ex-names").onchange = () => {
+    const to = $("ex-names").value, was = pattern();
+    setPref("namesOwn", to === "own");
+    setPref("names", to === "own" ? was || "{name}_{frame}" : to);
     drawExample();
   };
-  $("ex-names").onchange = () => { setPref("names", $("ex-names").value === "own" ? (pattern() || "{name}") + " " : $("ex-names").value); drawExample(); };
-  $("ex-names-own").onchange = () => { setPref("names", $("ex-names-own").value.trim() || ""); drawExample(); };
+  $("ex-names-own").oninput = drawExample;
+  $("ex-names-own").onchange = () => { setPref("names", $("ex-names-own").value.trim()); drawExample(); };
   const look = pref("sheet", {}) || {};
   $("ex-sheet-look").value = ["a4", "a4 black", "a3", "a3 black"].includes(look.look) ? look.look : "a4";
   $("ex-sheet-look").onchange = () => setPref("sheet", { look: $("ex-sheet-look").value });

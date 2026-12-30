@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.2
+
+- **File names in Export asks for its words where you choose it.** Every choice other than Usual names opens the fields it needs (Name, Film,
+  Date, or a pattern of your own) right below, with an example of the name as you type. Before, they could only be filled in under Photo
+  details, further up. The fields are the same ones: what is written in one place is in the other.
+
 ## OptiScan 135i 1.1.1
 
 - **Report a Problem and the GitHub links open the page of this version**, not NordicLab's, who did not make its changes. New official
