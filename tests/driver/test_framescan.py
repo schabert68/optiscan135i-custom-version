@@ -417,6 +417,26 @@ class BetweenSlides(unittest.TestCase):
                 span = p["lines"] * (3600 // p.get("dpi", 3600))
                 at += -span if p.get("reverse") else span
 
+    def test_infrared_over_some_of_the_frames(self):
+        """A frame with "infrared" False has no such pass; the others have theirs, whole and from where the holder stands."""
+        slides, strip = self.frames((3573, 12513, 21453, 30393), [[4], [4, 4], [4], [2, 8, 8]]), self.frames([3545 + 5376 * i for i in range(6)], [[4]] * 6)
+        for chosen, without in ((slides, {2, 4}), (slides, {1}), (strip, {1, 2, 5}), (strip, {6}), (strip, {3, 4}), (strip, {1, 2, 3, 4, 5})):
+            chosen = [{**f, "infrared": False} if n in without else f for n, f in enumerate(chosen, 1)]
+            for forward in (False, True):
+                plan = framescan.from_where(chosen, framescan.far_end(), stay=True, infrared=1800, forward=forward)
+                self.assertEqual(sorted(p["frame"] for p in plan if p.get("infrared")), [n for n in range(1, len(chosen) + 1) if n not in without])
+                self.assertEqual(sum(1 for p in plan if p["pass_of_frame"] >= 0), sum(len(f["sweep"]) for f in chosen))
+                self.assertTrue(framescan.within_the_pass(plan))
+                at = plan[0]["first_line"]
+                for p, ahead in zip(plan, framescan.ahead_of(plan)):
+                    self.assertEqual(p["first_line"], at)
+                    span = p["lines"] * (3600 // p.get("dpi", 3600))
+                    at += -span if p.get("reverse") else span
+                    if p.get("infrared") or p["pass_of_frame"] >= 0:
+                        first = min(p["first_line"], at) + ahead
+                        a, b = framescan.cut_lines(chosen[p["frame"] - 1])
+                        self.assertTrue(first <= a - 24 and first + span >= b + 24, (without, forward, p))
+
     def test_the_frames_of_a_strip_still_meet_half_way(self):
         chosen = self.frames([3545 + 5376 * i for i in range(6)], [[4]] * 6, 5116)
         self.assertEqual(framescan.meeting(chosen), [True] * 5)

@@ -500,7 +500,7 @@ def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scan
     their tag, in the place of those; `taken`: the day of the photograph as the EXIF writes it; `xmp`: a packet to embed."""
     from PIL import Image
     exif = Image.Exif()
-    exif[0x0131] = "NordicLab OptiScan 135"  # Software
+    exif[0x0131] = "OptiScan 135i"  # Software
     if scanner:
         exif[0x010F], exif[0x0110] = "Plustek", scanner  # Make, Model: as in a DNG (optiscan/core/dng.py)
     if words:

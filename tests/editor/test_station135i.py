@@ -335,6 +335,55 @@ class WithInfrared(Rounds):
         s, about = self.scanned(station, 6)
         self.assertEqual((s["notes"], io.passes[-1]["infrared"]), ([], True))
 
+    def one_by_one(self, station, **rows):
+        """A scan in which each frame has choices of its own: f5={"twice": True}, ..."""
+        wanted = [{"exposure": 0} if (w := rows.get(f"f{n}")) is None else {"exposure": 1, **w} for n in range(1, 7)]
+        station.scan_frames({"name": self.name, "frames": wanted, "mirror": False})
+        s = wait(station)
+        self.assertIsNone(s["error"])
+        passes = json.loads((Path(s["last_scan"]) / "passes.json").read_text())["passes"]
+        return s, json.loads((Path(s["last_scan"]) / "scan.json").read_text()), [p for p in passes if p.get("infrared") or p["pass_of_frame"] >= 0]
+
+    def test_infrared_and_a_second_scan_frame_by_frame(self):
+        """Asked by an owner, 2026-12-30: the dust marked, and the frame scanned twice, where its row says so."""
+        from optiscan.picture import infrared
+
+        io, station = self.connected()
+        self.previewed(station)
+        s, about, passes = self.one_by_one(station, f4={"infrared": False}, f5={"twice": True, "infrared": True}, f6={})
+        light, colour = [p["frame"] for p in passes if p.get("infrared")], [p["frame"] for p in passes if not p.get("infrared")]
+        self.assertEqual((sorted(light), sorted(colour)), ([2, 3], [1, 2, 2, 3]))
+        self.assertEqual([(f["number"], f["passes"]) for f in about["frames"]], [(4, [1]), (5, [1, 1]), (6, [1])])
+        stored = infrared.stored(Path(s["last_scan"]), 5184, 36219)
+        middle = {f["number"]: (f["window"][0] + f["window"][1]) // 2 for f in about["frames"]}
+        self.assertEqual([int(stored[middle[n], 2500]) for n in (4, 5, 6)], [65535, 52000, 52000])
+
+    def test_no_frame_with_infrared(self):
+        io, station = self.connected()
+        self.previewed(station)
+        s, about, passes = self.one_by_one(station, f5={"infrared": False}, f6={"infrared": False, "twice": True})
+        self.assertFalse(any(p.get("infrared") for p in passes))
+        self.assertFalse((Path(s["last_scan"]) / "infrared.raw").exists())
+        self.assertEqual(s["notes"], [])
+
+    def test_a_frame_scanned_again_without_infrared_keeps_none_of_before(self):
+        from optiscan.picture import infrared
+
+        io, station = self.connected()
+        self.previewed(station)
+        self.one_by_one(station, f5={}, f6={})
+        s, about, passes = self.one_by_one(station, f5={"infrared": False})
+        stored = infrared.stored(Path(s["last_scan"]), 5184, 36219)
+        middle = {f["number"]: (f["window"][0] + f["window"][1]) // 2 for f in about["frames"]}
+        self.assertEqual([int(stored[middle[n], 2500]) for n in (5, 6)], [65535, 52000])
+
+    def test_choices_that_are_no_choices(self):
+        io, station = self.connected()
+        self.previewed(station)
+        sent = len(io.passes)
+        station.scan_frames({"name": self.name, "frames": [{"exposure": 1, "twice": "yes"}] * 6, "mirror": False})
+        self.assertEqual((wait(station)["error"]["kind"], len(io.passes)), ("refused", sent))
+
     def test_the_way_the_editor_has_not(self):
         self.prefs(infrared_mode="toggle")
         io, station = self.connected()

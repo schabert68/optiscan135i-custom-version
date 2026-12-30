@@ -72,7 +72,7 @@ def xmp_packet(notes: str) -> bytes:
 
 
 def write(path, width: int, height: int, rows, dpi: int, preview: tuple, notes: str = "", model: str = "OpticFilm 135",
-          software: str = "NordicLab OptiScan 135") -> None:
+          software: str = "OptiScan 135i") -> None:
     """`rows`: `height` byte strings of `width` pixels, each three little-endian 16-bit samples (red, green, blue) as the
     scanner gave them. `preview`: (width, height, bytes of 8-bit RGB). `notes`: text (JSON) kept inside the file."""
     pw, ph, pixels = preview

@@ -3,8 +3,14 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Unreleased
+## OptiScan 135i 1.0.0
 
+OptiScan 135i is a modified version of NordicLab's OptiScan 135 0.3.6, with a name and versions of its own. Its settings and scans are those of
+OptiScan 135, where they were.
+
+- **Mark dust and Scan twice, image by image.** The table of the frames has a box for each: Mark dust (on at first) takes the infrared picture of
+  that frame, from which Dust marks it; Scan twice makes its longest pass once more and joins the two, for cleaner shadows. A click on the head of
+  a column sets it for all frames.
 - **OpticFilm 135i: above 3600 dpi.** Scan has "Whole strip, high resolution": the whole holder at 7200 dpi with both rows of the sensor, the
   highest the scanner has, for files at any resolution from 3600 to 7200. Straight after Connect, before a Preview; about ten minutes, 9 GB of room
   while it is made. The commands are those of the vendor's scan as recorded; from the application it ran on an owner's 135i on 2026-12-29, at 4500.

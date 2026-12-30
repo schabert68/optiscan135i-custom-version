@@ -596,7 +596,9 @@ class Station(LivePicture):
     def scan_frames(self, options: dict) -> bool:
         """The scan frame by frame: `options` has "name" (the preview among the scans), "frames" (one entry per
         frame of its plan: {"exposure": a number from 1 to the plan's "longest_exposure", or 0 to leave the frame out, "colours":
-        true for a pass of their own for green and blue}; "exposures", a list of numbers, is the same without
+        true for a pass of their own for green and blue, "twice": true for the longest of its passes once more, joined
+        with the others (less noise in the shadows), "infrared": false for no infrared pass of this frame, so that no dust is
+        marked in it; not said, the frame has one where the scan has}; "exposures", a list of numbers, is the same without
         "colours") and "mirror". With "preview" true every pass is a quick one at 300 dpi (framescan.preview_weave):
         the frames as they come out at these exposures, in a fraction of the time."""
         with self._lock:
@@ -617,14 +619,18 @@ class Station(LivePicture):
             most = plan.get("longest_exposure", FRAME_MOST)
             real = lambda e: isinstance(e, (int, float)) and not isinstance(e, bool)
             if (not isinstance(wanted, list) or len(wanted) != len(plan["frames"])
-                    or any(not isinstance(w, dict) or not real(w.get("exposure")) or not (w["exposure"] == 0 or 1 <= w["exposure"] <= most) for w in wanted)):
+                    or any(not isinstance(w, dict) or not real(w.get("exposure")) or not (w["exposure"] == 0 or 1 <= w["exposure"] <= most)
+                           or not all(isinstance(w.get(key, False), bool) for key in ("twice", "infrared")) for w in wanted)):
                 raise ValueError(f"One exposure for each of the {len(plan['frames'])} frames: a number from 1 to {most}, or 0 to leave it out.")
             chosen = []
             for f, w in zip(plan["frames"], wanted):
                 if w["exposure"]:
                     e = w["exposure"]
                     longer = [s for s in f["sweep"][1:] if s >= meter.APART * e] if w.get("colours") else []
-                    chosen.append({**f, "exposure": e, "sweep": [e, *longer]})
+                    sweep = [e, *longer]
+                    if w.get("twice") and options.get("preview") is not True:
+                        sweep.append(sweep[-1])
+                    chosen.append({**f, "exposure": e, "sweep": sweep, **({"infrared": False} if w.get("infrared") is False else {})})
             if not chosen:
                 raise ValueError("No frame chosen.")
         except ValueError as e:
@@ -2117,7 +2123,8 @@ class Station(LivePicture):
         # lines along the person chose (framescan.from_where); its lines become infrared.raw beside pass.raw. Only
         # where the run has the white lines of that light: a run opened by a preview made before the setting was
         # switched on has none, and the frames are scanned without, which the person is told.
-        infra, without = self._infrared_for(strip) if not (preview or ultra) else (None, None)
+        lit = any(f.get("infrared") is not False for f in chosen)  # a frame the person wants its dust marked in
+        infra, without = self._infrared_for(strip) if lit and not (preview or ultra) else (None, None)
         if without:
             job.notes.append(without)
         try:

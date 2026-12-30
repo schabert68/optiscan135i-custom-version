@@ -39,9 +39,10 @@ from app.system import desktop  # noqa: E402
 from app.system import jsonfile  # noqa: E402
 from app import server  # noqa: E402
 from app.system import support  # noqa: E402
+from optiscan import __version__  # noqa: E402
 from optiscan.core import libusb  # noqa: E402
 
-NAME = "OptiScan 135"
+NAME = "OptiScan 135i"
 
 
 DEFAULT_SCANS = Path.home() / "OptiScan"  # in the home folder itself: iCloud Drive and OneDrive keep Documents, Desktop, Pictures
@@ -399,7 +400,7 @@ def main() -> int:
         return code
     width, height = window_size()
     x, y = window_place()
-    window = webview.create_window(f"NordicLab {NAME}", url, width=width, height=height, x=x, y=y, min_size=MIN_SIZE, confirm_close=False, menu=menu(), js_api=Api(),
+    window = webview.create_window(f"{NAME} {__version__}", url, width=width, height=height, x=x, y=y, min_size=MIN_SIZE, confirm_close=False, menu=menu(), js_api=Api(),
                                    background_color="#282828")  # --bg of app/static/shared/look.css: no white window before the page is drawn
     window.events.closing += on_closing
     window.events.loaded += no_toolbar_items  # the window's own menu bar is set once it is shown: tidied after that

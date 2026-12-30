@@ -15,7 +15,8 @@ import threading
 from pathlib import Path
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
-NAME = "OptiScan 135"
+NAME = "OptiScan 135i"
+KEPT_IN = "OptiScan 135"  # the folders of the logs and the settings: those of OptiScan 135, so that what was set there holds here
 FILE_MANAGER = "Finder" if MAC else "Explorer" if WINDOWS else "the file manager"
 
 # A function (prompt) -> str | None of the application's window: the folder picked, None when the dialog was closed.
@@ -269,18 +270,18 @@ def open_text(path: Path) -> None:
 def logs_dir() -> Path:
     """~/Library/Logs/OptiScan 135, %LOCALAPPDATA%/OptiScan 135/Logs, $XDG_STATE_HOME/optiscan-135/logs."""
     if MAC:
-        return Path.home() / "Library" / "Logs" / NAME
+        return Path.home() / "Library" / "Logs" / KEPT_IN
     if WINDOWS:
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / NAME / "Logs"
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / KEPT_IN / "Logs"
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "optiscan-135" / "logs"
 
 
 def settings_dir() -> Path:
     """~/Library/Application Support/OptiScan 135, %APPDATA%/OptiScan 135, $XDG_CONFIG_HOME/optiscan-135."""
     if MAC:
-        return Path.home() / "Library" / "Application Support" / NAME
+        return Path.home() / "Library" / "Application Support" / KEPT_IN
     if WINDOWS:
-        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / NAME
+        return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / KEPT_IN
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "optiscan-135"
 
 

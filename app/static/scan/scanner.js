@@ -295,7 +295,18 @@ const frameRows = () => [...document.querySelectorAll("#sc-frame-list .frame-row
 const wanted = () => frameRows().map((r) => ({
   exposure: r.querySelector(".on").checked ? Math.round(10 * +r.querySelector(".exp").value) / 10 : 0,
   colours: r.querySelector(".colours").checked,
+  twice: r.querySelector(".twice").checked,
+  infrared: r.querySelector(".dust").checked,
 }));
+// Infrared of a frame: taken and its dust marked where the row says so, when the scanner has the light, the film lets it
+// through and the settings do not say otherwise (scanner.infrared_wanted, _infrared_for).
+const noDust = () => (snap?.connected && of135() ? "This scanner has no infrared light." : ultra() ? "No infrared at this resolution." : noInfrared()
+  || (pref("infrared_mode", "separate") === "toggle" ? "Infrared is set to One pass in Settings, which this scan does not make." : ""));
+const TWICE = 1.3;  // from here on a longer exposure is a pass of its own (meter.APART)
+const passesOf = (f, w, e) => {
+  const all = [e, ...(w.colours ? f.sweep.slice(1).filter((x) => x >= TWICE * e) : [])];
+  return w.twice ? [...all, all.at(-1)] : all;
+};
 // One orange button, the next thing to do: Connect till the scanner is ready with a holder in, then Preview till the
 // frames are found, then Scan. A holder of a 135i left deep inside comes out by an inch a press: then it is Eject
 const comesOut = () => !!snap?.inside && !of135();
@@ -318,15 +329,18 @@ function nextStep() {
 function framesNote() {
   nextStep();
   if (!plan) return;
-  const picks = wanted();
+  const picks = wanted(), lightless = noDust(), along = Number(pref("infrared_dpi", 1800)) / 3600;
   let seconds = 60, n = 0, bad = false;
   plan.frames.forEach((f, i) => {
     const w = picks[i], row = frameRows()[i];
     const e = Math.round(10 * +row.querySelector(".exp").value) / 10, fits = e >= 1 && e <= most();
-    const all = (ultra() ? 2 : 1) * (fits ? [e, ...(w.colours ? f.sweep.slice(1).filter((x) => x >= 1.3 * e) : [])].reduce((s, x) => s + f.seconds * x + 10, 0) : 0);  // ultra: twice the lines
+    const all = (ultra() ? 2 : 1) * (fits ? passesOf(f, w, e).reduce((s, x) => s + f.seconds * x + 10, 0) + (w.infrared && !lightless ? f.seconds * along + 5 : 0) : 0);  // ultra: twice the lines
     put(row.querySelector(".time"), fits ? `${Math.floor(all / 60)}:${String(Math.round(all % 60)).padStart(2, "0")}` : "–");
     row.querySelector(".one").disabled = !fits || !!snap?.busy || !holderIn();
     row.classList.toggle("out", !w.exposure);
+    const dust = row.querySelector(".dust");
+    dust.disabled = !!lightless;
+    say(dust.parentElement, lightless ? `Mark dust: ${lightless}` : `Mark dust in frame ${f.number}: one more quick pass by infrared light, and Dust marks what it shows. Off: no such pass for this frame. Colour film and slides, not black and white`);
     if (!w.exposure) return;
     if (!fits) { bad = true; return; }
     seconds += all;
@@ -372,15 +386,19 @@ function restorePicks() {
     if (w.set && (same || w.own)) r.querySelector(".exp").value = w.set;
     else if (w.exposure && same) r.querySelector(".exp").value = w.exposure;
     if (!box.disabled) box.checked = !!w.colours;
+    r.querySelector(".twice").checked = !!w.twice;
+    r.querySelector(".dust").checked = w.infrared !== false;
   });
 }
 // Before a preview the table is there already, with nothing to choose yet: the section never comes and goes.
 const listHead = () => `<div class="frame-head"><span class="wide">Frame</span><span title="Exposure of the frame's pass, 1 to ${most()}, tenths allowed">Exposure</span>`
-  + `<span title="OptiScan: more passes at longer exposures for green and blue, joined into one">OptiScan</span><span title="How long the frame takes with these choices">Time</span><span></span></div>`;
+  + `<span title="OptiScan: more passes at longer exposures for green and blue, joined into one">Opti<br>Scan</span>`
+  + `<button data-all="dust" title="Mark dust: a pass by infrared light over the frame, and Dust marks what it shows. Click: for all frames, or for none">Mark<br>dust</button>`
+  + `<button data-all="twice" title="Scan twice: the frame is scanned once more and the two are joined, for cleaner shadows. Click: for all frames, or for none">Scan<br>twice</button><span title="How long the frame takes with these choices">Time</span><span></span></div>`;
 function emptyTable() {
   const list = $("sc-frame-list");
   list.innerHTML = listHead() + Array.from({ length: 6 }, (_, i) => `<div class="frame-row out empty"><input type="checkbox" class="on" disabled><button class="pick" disabled>${i + 1}</button>`
-    + `<input type="number" class="exp" disabled placeholder="–"><label class="os"><input type="checkbox" class="colours" disabled data-none="1"></label><span class="time">–</span><button class="one" disabled>&#9654;</button></div>`).join("");
+    + `<input type="number" class="exp" disabled placeholder="–"><label class="os"><input type="checkbox" class="colours" disabled data-none="1"></label><label class="os"><input type="checkbox" class="dust" disabled></label><label class="os"><input type="checkbox" class="twice" disabled></label><span class="time">–</span><button class="one" disabled>&#9654;</button></div>`).join("");
   $("sc-frames").querySelector("h3").textContent = "Frames";
   $("sc-frames-note").textContent = "Preview finds the frames";
   $("sc-frames-note").title = "";
@@ -407,13 +425,21 @@ async function loadPlan(same = false) {
       + `<button class="pick" title="Show frame ${f.number}">${f.number}</button>`
       + `<input type="number" class="exp" min="1" max="${most()}" step="0.1" value="${f.advised}" title="Exposure of frame ${f.number}, 1 to ${most()}, tenths allowed. The preview advises ${f.advised}: the longest its film takes in all three colours (red ${f.limits[0]}, green ${f.limits[1]}, blue ${f.limits[2]})${by135}">`
       + `<label class="os" title="OptiScan: after the pass at this exposure, ${more.length ? `pass the frame again at ${more.join(" and ")} for green and blue` : "nothing more: no colour of this frame takes a longer pass"}, and join the passes"><input type="checkbox" class="colours"${more.length ? "" : ' disabled data-none="1"'}></label>`
+      + `<label class="os"><input type="checkbox" class="dust" checked></label>`
+      + `<label class="os" title="Scan frame ${f.number} twice: its longest pass is made once more and the two are joined, for cleaner shadows. Takes that much longer"><input type="checkbox" class="twice"></label>`
       + `<span class="time"></span>`
-      + `<button class="one" title="Scan frame ${f.number} alone, now, with the exposure and OptiScan of this row: added to the last scan of frames of this film, the frames scanned before stay">&#9654;</button>`;
+      + `<button class="one" title="Scan frame ${f.number} alone, now, with the choices of this row: added to the last scan of frames of this film, the frames scanned before stay">&#9654;</button>`;
     for (const input of row.querySelectorAll("input")) input.oninput = () => { framesNote(); keepPicks(); };
     row.querySelector(".pick").onclick = () => document.querySelector(`#strip-box .win[data-label="${f.number}"]`)?.click();  // the frame of that number on the film
     row.querySelector(".one").onclick = () => scanFrames(f.number);
     list.append(row);
   }
+  for (const head of list.querySelectorAll("[data-all]")) head.onclick = () => {  // all of the column, or none
+    const boxes = frameRows().map((r) => r.querySelector(`.${head.dataset.all}`)).filter((b) => !b.disabled), all = boxes.every((b) => b.checked);
+    for (const b of boxes) b.checked = !all;
+    framesNote();
+    keepPicks();
+  };
   restorePicks();
   job.done = new Set();  // a new plan: the marks of the job before do not belong to it
   markFrames(null);

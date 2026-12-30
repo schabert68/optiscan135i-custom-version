@@ -87,7 +87,7 @@ class Header(unittest.TestCase):
         for icc in (None, b"abcde"):
             head = tiff.header(3, 2, 300, icc=icc, made={**tiff.made_by("OpticFilm 135i"), 0x0132: "x"})
             tags = parse(head)
-            self.assertEqual([tags[t][2] for t in (0x010F, 0x0110, 0x0131, 0x0132)], [b"Plustek\0", b"OpticFilm 135i\0", b"NordicLab OptiScan 135\0", b"x\0\0\0\0"])
+            self.assertEqual([tags[t][2] for t in (0x010F, 0x0110, 0x0131, 0x0132)], [b"Plustek\0", b"OpticFilm 135i\0", b"OptiScan 135i\0", b"x\0\0\0\0"])
             self.assertEqual((tags[273][2], len(head) % 2, list(tags)), ((len(head),), 0, sorted(tags)))
             if icc:
                 self.assertEqual(tags[tiff.ICC_PROFILE][2][1], icc)

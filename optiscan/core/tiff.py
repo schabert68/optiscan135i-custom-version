@@ -64,7 +64,7 @@ def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: 
 
 def made_by(scanner: str | None) -> dict:
     """The words of the picture's maker, as in the JPEGs (picture/develop.py save_jpeg): Software, and Make and Model of the scanner."""
-    return {0x0131: "NordicLab OptiScan 135", **({0x010F: "Plustek", 0x0110: scanner} if scanner else {})}
+    return {0x0131: "OptiScan 135i", **({0x010F: "Plustek", 0x0110: scanner} if scanner else {})}
 
 
 MOST = 0xFFFFFFFF  # bytes: the offsets of a TIFF have 32 bits

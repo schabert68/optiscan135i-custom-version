@@ -405,7 +405,7 @@ def _from_where(frames, position: int | None, stay: bool, infrared: int | None, 
 
     `infrared` (a 135i; ran on owners' 2026-12-21 and 24): lines per inch along of a pass by the infrared light alone
     (INFRARED_DPIS, FramePasses) made over every frame after the last exposure of its run, the way the next exposure
-    would go: "infrared", its "dpi", "pass_of_frame" -1 and "crossing", so that whoever joins the colour passes
+    would go (over none of a frame with "infrared" False, which is crossed or left aside): "infrared", its "dpi", "pass_of_frame" -1 and "crossing", so that whoever joins the colour passes
     leaves it out; "lines" are its own, the stretch is the frame's.
 
     `forward` (the person's choice in the editor, Settings, General; written 2026-12-25, not run on a scanner as a
@@ -459,8 +459,10 @@ def _from_where(frames, position: int | None, stay: bool, infrared: int | None, 
     for run in frame_runs(frames)[::-1 if backward else 1]:
         way = backward  # each run begins in the holder's direction of travel
         exposures = len(frames[run[0]]["sweep"])
-        for i in range(exposures + (1 if infrared else 0)):
-            for k in (reversed(run) if way else run):
+        lit = [k for k in run if infrared and frames[k].get("infrared") is not False]
+        for i in range(exposures + (1 if lit else 0)):
+            over = lit if i == exposures else run
+            for k in (reversed(over) if way else over):
                 lo, hi = bounds[k]
                 if forward and where is not None and where != lo + short and any(p["pass_of_frame"] >= 0 for p in out):
                     short += CROSSING_SHORT if where > lo + short else -CROSSING_SHORT

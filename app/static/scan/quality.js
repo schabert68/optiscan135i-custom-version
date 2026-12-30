@@ -33,7 +33,7 @@ function hint(n, f) {
     return `${NAMES[COLOURS[i]]}: ${Math.round(100 * (ch.floor ?? 0))}–${Math.round(100 * ch.peak)} % of the scale, ${stops(ch.peak, ch.floor ?? 0)} stops`
       + (z ? `; signal to noise ${Math.round(z.snr)}, ${Math.round(z.dense_snr)} in the densest film; ${stops(ch.peak * 65535, z.dense_noise)} stops above the noise` : "");
   });
-  const then = (f.passes?.length > 1 ? `\nScanned with OptiScan, passes at ${f.passes.join(", ")}: `
+  const then = (f.passes?.length > 1 ? `\nScanned ${f.passes.every((e) => e === f.passes[0]) ? `${f.passes.length} times` : "with OptiScan"}, passes at ${f.passes.join(", ")}: `
     + (f.each ? `each colour is shown in its own pass (red at ${f.each[0]}, green at ${f.each[1]}, blue at ${f.each[2]}).` : "the bars are the first pass.") : "")
     + (unknown(f) ? "\nThe bars show how full the converter is. How much light the pixel itself holds is not measured on this model."
       : hand ? "\nThe bars show how full the converter is." : "\nThe bars show how full the sensor is: the pixel or the converter, whichever fills first.")

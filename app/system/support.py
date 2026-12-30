@@ -28,7 +28,7 @@ from collections import deque
 from pathlib import Path
 
 from app.system import desktop  # app/system/desktop.py
-from optiscan import __version__
+from optiscan import BASED_ON, __version__
 from optiscan.core import runlog
 from optiscan.plustek import models
 
@@ -102,8 +102,9 @@ def _fetch(url: str) -> dict:
     return json.loads(done.stdout)
 
 
-def check_update(force: bool = False, fetch=_fetch, current: str = __version__) -> dict:
-    """{"current", "latest", "newer", "url", "notes"} from the newest release on GitHub, or {"current", "error"} when
+def check_update(force: bool = False, fetch=_fetch, current: str = BASED_ON) -> dict:
+    """Whether NordicLab has published an OptiScan 135 newer than the one this version was made from ("current"): {"version": of this
+    program, "current", "latest", "newer", "url", "notes"} from the newest release on GitHub, or {"current", "error"} when
     GitHub cannot be reached or the project has no release. An answer is kept for CHECK_EVERY unless `force`."""
     global _checked, _checked_at
     with _lock:
@@ -115,11 +116,11 @@ def check_update(force: bool = False, fetch=_fetch, current: str = __version__) 
         url = str(release.get("html_url") or "")
         if not url.startswith(f"https://github.com/{REPO}/"):  # the link the page offers is the project's own, whatever came back
             url = LINKS["releases"]
-        result = {"current": current, "latest": latest, "newer": numbers(latest) > numbers(current), "url": url,
+        result = {"version": __version__, "current": current, "latest": latest, "newer": numbers(latest) > numbers(current), "url": url,
                   "notes": str(release.get("body") or "")[:2000]}
     except Exception as e:  # no network, no release yet, a limit of the API: said, never raised
         text = f"{type(e).__name__}: {e}"[:200]
-        result = {"current": current, "error": "no release is published yet" if "404" in text else text}
+        result = {"version": __version__, "current": current, "error": "no release is published yet" if "404" in text else text}
     with _lock:
         _checked, _checked_at = result, time.time()
     return result
@@ -169,7 +170,7 @@ def start_log(folder: Path = LOGS) -> Path | None:
         log = open(path, "a", encoding="utf-8", errors="replace")
     except OSError:
         return None
-    log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} OptiScan 135 {__version__} ===\n{system_text()}\n")
+    log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} OptiScan 135i {__version__} ===\n{system_text()}\n")
     log.flush()
     sys.stdout, sys.stderr = _Tee(sys.stdout, log), _Tee(sys.stderr, log)
 
@@ -224,7 +225,7 @@ def system_text() -> str:
         model = ""
     commit, trial = runlog.commit(), ", ".join(sorted(models.trial_steps()))
     return "\n".join([
-        f"OptiScan 135 {__version__} ({'application' if getattr(sys, 'frozen', False) else 'from source'}{', commit ' + commit if commit else ''})",
+        f"OptiScan 135i {__version__}, a modified OptiScan 135 {BASED_ON} ({'application' if getattr(sys, 'frozen', False) else 'from source'}{', commit ' + commit if commit else ''})",
         *([f"trial steps: {trial}"] if trial else []),
         f"{(('macOS ' + platform.mac_ver()[0]) if platform.mac_ver()[0] else platform.platform())}, {platform.machine()}{', ' + model if model else ''}",
         f"Python {platform.python_version()}",

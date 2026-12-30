@@ -380,7 +380,7 @@ class Exports:
         with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1024)[0])) as small:
             small = small.convert("RGB")
             preview = (*small.size, small.tobytes())
-        notes = json.dumps({"program": "NordicLab OptiScan 135", "notes": 1, "scan": self.dir.name, "frame": label,
+        notes = json.dumps({"program": "OptiScan 135i", "notes": 1, "scan": self.dir.name, "frame": label,
                             "picture": "the scanner's samples, linear: a positive film as scanned" if self.positive else "the scanner's samples, linear: a negative as scanned, not developed",
                             "dpi": develop.pitch_dpi(self.dpi, data.shape[1]), "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
                            default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))

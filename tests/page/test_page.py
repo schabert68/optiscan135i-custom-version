@@ -16,6 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from optiscan import __version__
+
 ROOT = Path(__file__).resolve().parents[2]
 STATIC = ROOT / "app" / "static"
 VOID = {"br", "hr", "img", "input", "link", "meta", "source", "area", "base", "col", "embed", "wbr"}
@@ -163,14 +165,15 @@ class PathTests(unittest.TestCase):
 
 class TopBarTests(unittest.TestCase):
     def test_title(self):
-        """The window title starts with the product's name."""
+        """The window title is the program's name and its version."""
         title = [n for n in ALL if n.tag == "title"][0]
-        self.assertTrue(title.text.startswith("NordicLab OptiScan 135"))
+        self.assertEqual(title.text, f"OptiScan 135i {__version__}")
 
     def test_logo_reads_the_name_in_order(self):
-        """The logo says NordicLab, OptiScan, 135, left to right."""
+        """The logo says OptiScan, 135i and the version, left to right; its hint says whose program it was made from."""
         logo = need(self, "logo")
-        self.assertEqual([c.text for c in logo.children], ["NordicLab", "OptiScan", "135"])
+        self.assertEqual([c.text for c in logo.children], ["OptiScan", "135i", __version__])
+        self.assertIn("modified version of NordicLab's OptiScan 135", logo.attrs["title"])
         self.assertTrue(logo.inside(need(self, "tabs")))
 
     def test_logo_is_set_in_impact(self):

@@ -220,7 +220,7 @@ class Served(Bed):
         self.assertEqual((path.suffix, path.parent.name), (".dng", "dng"))
         notes = json.loads(dng.read_notes(path))
         self.assertEqual(notes["settings"], self.scan.look(self.scan.settings(1)))
-        self.assertEqual((notes["scan"], notes["program"]), (self.folder.name, "NordicLab OptiScan 135"))
+        self.assertEqual((notes["scan"], notes["program"]), (self.folder.name, "OptiScan 135i"))
         self.assertIn("film", notes)
         with Image.open(path) as im:  # the first directory: the small positive
             self.assertEqual(im.mode, "RGB")

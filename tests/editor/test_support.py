@@ -51,7 +51,7 @@ class CheckUpdateTests(unittest.TestCase):
         def boom(url):
             raise OSError("no network")
         got = support.check_update(True, fetch=boom, current="0.1.0")
-        self.assertEqual(set(got), {"current", "error"})
+        self.assertEqual(set(got), {"version", "current", "error"})
         self.assertIn("no network", got["error"])
 
     def test_foreign_release_link_is_replaced(self):
@@ -132,7 +132,7 @@ class LogAndReportTests(unittest.TestCase):
         self.assertEqual(path, self.folder / support.LOG_NAME)
         print("hello log")
         text = path.read_text()
-        self.assertIn(f"OptiScan 135 {support.__version__}", text)
+        self.assertIn(f"OptiScan 135i {support.__version__}", text)
         self.assertIn("hello log", text)
 
     def test_log_is_rotated(self):
@@ -162,7 +162,7 @@ class LogAndReportTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: "8200i-start,load,nonsense"}), \
                 mock.patch.object(runlog, "commit", lambda: "0123abc"):
             text = support.system_text()
-        self.assertIn(f"OptiScan 135 {support.__version__} (from source, commit 0123abc)", text)
+        self.assertIn(f"OptiScan 135i {support.__version__}, a modified OptiScan 135 {support.BASED_ON} (from source, commit 0123abc)", text)
         self.assertIn("trial steps: 8200i-start, load\n", text)
         self.assertNotIn("trial", support.system_text())
 

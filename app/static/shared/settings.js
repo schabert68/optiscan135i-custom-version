@@ -254,13 +254,14 @@ const link = (which) => fetch("/api/link", { method: "POST", body: JSON.stringif
 let update = null;
 function drawUpdate() {
   const u = update, line = $("set-version"), bar = $("update-note");
+  const mine = u ? `Version ${u.version}, made from OptiScan 135 ${u.current}` : "";
   bar.hidden = !(u && u.newer);
-  if (u && u.newer) bar.textContent = `Version ${u.latest} is out`;
+  if (u && u.newer) bar.textContent = `OptiScan 135 ${u.latest} is out`;
   if (!u) line.textContent = "";
-  else if (u.newer) line.textContent = `Version ${u.current}. Version ${u.latest} is out: brew upgrade --cask optiscan-135, or the page of the release.`;
-  else if (/^no release/.test(u.error)) line.textContent = `Version ${u.current}. No release is published yet.`;
-  else if (u.error) line.textContent = `Version ${u.current}. GitHub did not answer.`;
-  else line.textContent = `Version ${u.current}, the newest.`;
+  else if (u.newer) line.textContent = `${mine}. NordicLab has OptiScan 135 ${u.latest} out: it is another program, without what was added here.`;
+  else if (/^no release/.test(u.error)) line.textContent = `${mine}. No release is published yet.`;
+  else if (u.error) line.textContent = `${mine}. GitHub did not answer.`;
+  else line.textContent = `${mine}, the newest official one.`;
   line.title = u?.error ? `What came back: ${u.error}` : "The version of this program and, once looked for, the newest one on GitHub";
 }
 async function checkUpdate(force) {
