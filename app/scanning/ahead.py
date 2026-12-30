@@ -44,7 +44,7 @@ def make(task: dict) -> dict:
     (at / "passes.json").write_text(json.dumps({"passes": passes}))
     seen = preview_lines(Path(task["scans"]), task["preview"]) if task["preview"] else None
     fills = own_fills(at, passes, [task["chosen"]], task["width"], False, False, task["across"], seen)  # before the join removes the passes
-    return {"said": join_passes(at, passes, 1, task["dpi"], task["width"])[0], "fill": fills.get(1)}
+    return {"said": join_passes(at, passes, 1, task["dpi"], task["width"], shadows={1} if task["chosen"].get("shadows") else set())[0], "fill": fills.get(1)}
 
 
 def work(conn) -> None:

@@ -3,6 +3,15 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.0
+
+- **OptiScan works for slides.** With Film on Positive the tick makes one longer pass (four times the exposure, as far as the scanner goes) that
+  is used for the dark parts of the slide only. In measurements on made-up slides the noise in the shadows fell to about a third; Scan twice
+  brings it to 0.71. Where the bright parts spill over in the longer pass, it is left out and the first pass stays as it was.
+  Not tried on a scanner yet.
+- **Scan twice and OptiScan lie better on each other.** The last lines of a picture, and pictures with a straight horizon along the film,
+  could be joined some lines off.
+
 ## OptiScan 135i 1.0.2
 
 - **The boxes set in Cut on a preview go for the scan.** A frame made smaller, larger or moved there is cut so in the scan; one taken out is not

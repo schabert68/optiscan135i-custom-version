@@ -161,7 +161,7 @@ class Order(Base):
         station._loaded_at, station._holder = now - 60, True
         self.assertIn("press Preview", station.plan(before)["error"])  # no preview of this strip yet
         raw = preview / "pass.raw"
-        key = (str(preview), raw.stat().st_mtime_ns, scanner.holder_choice(self.scans), station._longest(scanner.model_of(preview)))
+        key = (str(preview), raw.stat().st_mtime_ns, scanner.holder_choice(self.scans), station._longest(scanner.model_of(preview)), None)
         station._plan = (key, {"name": preview.name, "frames": [{"number": 1}]})
         self.assertEqual(station.plan(before), {"name": preview.name, "frames": [{"number": 1}], "kept": True})
         station._holder = False

@@ -204,22 +204,24 @@ def own_fills(out: Path, passes: list, chosen: list, width: int, preview: bool, 
     return said
 
 
-def join_passes(out: Path, passes: list, count: int, dpi: int = frames.DPI, width: int = frames.WIDTH, made: dict | None = None) -> list:
+def join_passes(out: Path, passes: list, count: int, dpi: int = frames.DPI, width: int = frames.WIDTH, made: dict | None = None,
+                shadows: set = frozenset()) -> list:
     """The passes of `out` (frame-N.raw, N the place in `passes`) made into one file per frame, part-F.raw: the
     only pass of a frame as it is, several joined by optiscan/picture/merge.py. Returns per frame what the join says: {} for
     one pass, else {"joined": passes used, "noise": {colour: noise of the dense film against the first pass alone}}.
-    `made`: {frame: what this said of it} of the frames whose part-F.raw is there already (app/scanning/ahead.py)."""
+    `made`: {frame: what this said of it} of the frames whose part-F.raw is there already (app/scanning/ahead.py).
+    `shadows`: the frames (from 1) whose longer pass is for the shadows of a slide."""
     recs, said, bt = merge.read_passes(out, width), [], merge.bt
     made_for = bt.SKIP_LINES, bt.BLOCK, bt.BLOCK_REACH
     if dpi == framescan.PREVIEW_DPI:  # a frame is some 450 lines there: the blocks of 3600 dpi would not fit three times
         bt.SKIP_LINES, bt.BLOCK, bt.BLOCK_REACH = PREVIEW_JOIN
     try:
-        return _join_passes(out, passes, count, merge, recs, made or {})
+        return _join_passes(out, passes, count, merge, recs, made or {}, shadows)
     finally:
         bt.SKIP_LINES, bt.BLOCK, bt.BLOCK_REACH = made_for
 
 
-def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: dict) -> list:
+def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: dict, shadows: set = frozenset()) -> list:
     said = []
     for frame in range(1, count + 1):
         if frame in made:
@@ -236,10 +238,11 @@ def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: d
                 atomic.replace(mine[0]["path"], out / f"part-{frame}.raw")
             said.append({})
             continue
-        merged, entry = merge.join_group(frame, mine, log=lambda text: None)[:2]  # the third holds the first pass open: Windows would not remove it
+        merged, entry = merge.join_group(frame, mine, log=lambda text: None, shadows=frame in shadows)[:2]  # the third holds the first pass open: Windows would not remove it
         merged.astype("<u2").tofile(out / f"part-{frame}.raw")
         noise = entry["stats"].get("noise", {})
         said.append({"joined": 1 + sum(1 for p in entry["passes"] if p["used"]),
+                     **({"shadows": True} if frame in shadows else {}),
                      "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}})
         for r in mine:
             atomic.remove(r["path"])

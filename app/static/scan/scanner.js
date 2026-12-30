@@ -297,8 +297,16 @@ const wanted = () => frameRows().map((r) => ({
 const noDust = () => (snap?.connected && of135() ? "This scanner has no infrared light." : ultra() ? "No infrared at this resolution." : noInfrared()
   || (pref("infrared_mode", "separate") === "toggle" ? "Infrared is set to One pass in Settings, which this scan does not make." : ""));
 const TWICE = 1.3;  // from here on a longer exposure is a pass of its own (meter.APART)
+// A slide has no orange mask: its colours run full together, and OptiScan is one longer pass for its shadows alone, at
+// SHADOWS times the exposure as far as the scanner goes (meter.shadow_exposure; the scan itself goes by that one).
+const SHADOWS = 4, slides = () => $("app").classList.contains("next-positive");
+const longerOf = (f, e) => {
+  if (!slides()) return f.sweep.slice(1).filter((x) => x >= TWICE * e);
+  const x = Math.min(most(), Math.round(10 * SHADOWS * e) / 10);
+  return x >= TWICE * e ? [x] : [];
+};
 const passesOf = (f, w, e) => {
-  const all = [e, ...(w.colours ? f.sweep.slice(1).filter((x) => x >= TWICE * e) : [])];
+  const all = [e, ...(w.colours ? longerOf(f, e) : [])];
   return w.twice ? [...all, all.at(-1)] : all;
 };
 // One orange button, the next thing to do: Connect till the scanner is ready with a holder in, then Preview till the
@@ -332,6 +340,12 @@ function framesNote() {
     put(row.querySelector(".time"), fits ? `${Math.floor(all / 60)}:${String(Math.round(all % 60)).padStart(2, "0")}` : "–");
     row.querySelector(".one").disabled = !fits || !!snap?.busy || !holderIn();
     row.classList.toggle("out", !w.exposure);
+    const os = row.querySelector(".colours"), more = slides() ? longerOf(f, fits ? e : f.advised) : f.sweep.slice(1);
+    os.disabled = !more.length || !!snap?.busy;
+    if (more.length) delete os.dataset.none; else { os.dataset.none = "1"; if (slides()) os.checked = false; }
+    say(os.parentElement, slides()
+      ? `OptiScan: ${more.length ? `after the pass at this exposure, pass the slide again at ${more[0]} for its shadows, and join the two: less noise in the dark parts` : "nothing more: this slide is dark enough to take the longest exposure of the scanner in one pass. Scan twice gives cleaner shadows"}`
+      : `OptiScan: after the pass at this exposure, ${more.length ? `pass the frame again at ${more.join(" and ")} for green and blue` : "nothing more: no colour of this frame takes a longer pass"}, and join the passes`);
     const dust = row.querySelector(".dust");
     dust.disabled = !!lightless;
     say(dust.parentElement, lightless ? `Mark dust: ${lightless}` : `Mark dust in frame ${f.number}: one more quick pass by infrared light, and Dust marks what it shows. Off: no such pass for this frame. Colour film and slides, not black and white`);
@@ -380,14 +394,14 @@ function restorePicks() {
     if (same || !!w.empty === !!plan.frames[i].empty) r.querySelector(".on").checked = !!w.exposure;  // film where there was none, or none where there was: as the preview says
     if (w.set && (same || w.own)) r.querySelector(".exp").value = w.set;
     else if (w.exposure && same) r.querySelector(".exp").value = w.exposure;
-    if (!box.disabled) box.checked = !!w.colours;
+    if (!box.disabled || slides()) box.checked = !!w.colours;  // of a slide the exposure set by hand decides (framesNote)
     r.querySelector(".twice").checked = !!w.twice;
     r.querySelector(".dust").checked = w.infrared !== false;
   });
 }
 // Before a preview the table is there already, with nothing to choose yet: the section never comes and goes.
 const listHead = () => `<div class="frame-head"><span class="wide">Frame</span><span title="Exposure of the frame's pass, 1 to ${most()}, tenths allowed">Exposure</span>`
-  + `<span title="OptiScan: more passes at longer exposures for green and blue, joined into one">Opti<br>Scan</span>`
+  + `<span title="OptiScan: more passes at longer exposures for green and blue, or one for the shadows of a slide, joined into one">Opti<br>Scan</span>`
   + `<button data-all="dust" title="Mark dust: a pass by infrared light over the frame, and Dust marks what it shows. Click: for all frames, or for none">Mark<br>dust</button>`
   + `<button data-all="twice" title="Scan twice: the frame is scanned once more and the two are joined, for cleaner shadows. Click: for all frames, or for none">Scan<br>twice</button><span title="How long the frame takes with these choices">Time</span><span></span></div>`;
 function emptyTable() {
@@ -415,7 +429,7 @@ async function loadPlan(same = false) {
     const row = document.createElement("div");
     row.className = "frame-row";
     row.dataset.n = f.number;
-    const more = f.sweep.slice(1);
+    const more = slides() ? longerOf(f, f.advised) : f.sweep.slice(1);
     row.innerHTML = `<input type="checkbox" class="on"${f.empty ? "" : " checked"} title="${f.empty ? `No film was seen in window ${f.number}: tick it to scan it all the same` : `Scan frame ${f.number} with Scan`}">`
       + `<button class="pick" title="Show frame ${f.number}">${f.number}</button>`
       + `<input type="number" class="exp" min="1" max="${most()}" step="0.1" value="${f.advised}" title="Exposure of frame ${f.number}, 1 to ${most()}, tenths allowed. The preview advises ${f.advised}: the longest its film takes in all three colours (red ${f.limits[0]}, green ${f.limits[1]}, blue ${f.limits[2]})${by135}">`
@@ -451,6 +465,7 @@ async function loadPlan(same = false) {
 }
 emptyTable();
 loadPlan();
+window.addEventListener("optiscan:next-film", () => { if (plan) framesNote(); });
 // A box set, taken out or put in on the Cut table: the scan goes by it, and so does the table (Station._crops_of).
 for (const name of ["optiscan:cut", "optiscan:opened"]) window.addEventListener(name, () => { if (!snap?.busy) loadPlan(true); });
 // The holder in the scanner (editor.json "holder", read by scanner.holder_choice on the server). A change finds the frames

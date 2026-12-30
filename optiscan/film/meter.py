@@ -205,6 +205,17 @@ def frame_plan(peak, most: float = max(scan.EXPOSURES), open_unit=OPEN_UNIT, lev
     return {"exposure": base, "limits": list(limits), "sweep": sweep}
 
 
+SHADOW_TIMES = 4  # the pass for the shadows of a slide is made at this many times the exposure of its first pass
+
+
+def shadow_exposure(exposure: float, most: float) -> float | None:
+    """The exposure of the longer pass of a slide, for its shadows alone (optiscan/picture/merge.py, fit_shadows): SHADOW_TIMES
+    the first, at most `most`; None where that is not longer by APART. A slide has no orange mask: its colours run full
+    together, and frame_plan finds none that takes a longer pass whole."""
+    longer = min(most, round(SHADOW_TIMES * exposure, 1))
+    return longer if longer >= APART * exposure else None
+
+
 def sweep_exposures(per_channel) -> list[int]:
     """Exposures of the passes a frame gets: the distinct values, shortest
     first. The shortest keeps all three colours unclipped and is the

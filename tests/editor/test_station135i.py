@@ -320,6 +320,17 @@ class WithInfrared(Rounds):
         s, about = self.scanned(station, 4)
         self.assertEqual((io.passes[-1]["infrared"], s["message"]), (False, "Scan done. The holder waits where it stopped for the next scan."))
 
+    def test_optiscan_of_a_slide(self):
+        """One longer pass, for the shadows, where the film is a slide; a colour negative gets the passes of its colours."""
+        io, station = self.connected()
+        self.prefs(film="positive", infrared=False)
+        self.previewed(station)
+        s, about, passes = self.one_by_one(station, f4={"colours": True}, f5={})
+        self.assertEqual([p["exposure"] for p in passes if p["frame"] == 1 and not p.get("crossing")], [1, 4])
+        self.assertEqual([p["exposure"] for p in passes if p["frame"] == 2 and not p.get("crossing")], [1])
+        self.assertEqual([f["passes"] for f in about["frames"]], [[1, 4], [1]])
+        self.assertEqual([f.get("shadows") for f in about["frames"]], [True, None])
+
     def test_switched_on_after_the_preview(self):
         """The run of the preview took no white lines of that light: the frames are scanned without it, and it is said why
         and what to do; after the next preview they have it."""

@@ -61,6 +61,9 @@ NOT_FORWARD = ("The frames are scanned there and back this time: passes forward 
                "They do again after a new Preview.")
 
 
+SHADOWS_SHOWN = 32767  # of a slide's longer pass, what lies above this is not shown while it runs: near the ceiling
+
+
 @dataclass
 class FramesJob:
     """What a scan of frames is. The frames are dicts of the plan (Station.plan), the passes of optiscan/plustek/sequences/framescan.py."""
@@ -246,7 +249,9 @@ class FramesView:
             # red runs full first): only those are shown, brought to the light of the frame's first pass, the
             # others dark. They are full in it and made red stripes of the picture (the author, 2026-12-12).
             f, s._only = self.chosen[p["frame"] - 1], None
-            if p["pass_of_frame"] > 0 and len(f.get("limits") or ()) == 3:
+            if p["pass_of_frame"] > 0 and f.get("shadows"):  # a slide: all colours, where they are not over the ceiling
+                s._only = ([True] * 3, f["sweep"][0] / p["exposure"], SHADOWS_SHOWN)
+            elif p["pass_of_frame"] > 0 and len(f.get("limits") or ()) == 3:
                 s._only = ([p["exposure"] <= 1.001 * limit for limit in f["limits"]], f["sweep"][0] / p["exposure"])
             s._shift_lines, s._align = 0, None
             if p["pass_of_frame"] == 1:
@@ -401,7 +406,8 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     fills = own_fills(out, job.passes, chosen, width, job.preview, job.ultra, job.across, seen, set(ahead), model)  # before the join removes the passes
     fills.update({n: said["fill"] for n, said in ahead.items() if said["fill"]})
     infrared_parts(out, job.passes, width)  # before the join too: to the join they are crossings
-    joined = join_passes(out, job.passes, len(chosen), job.dpi, width, {n: said["said"] for n, said in ahead.items()})
+    joined = join_passes(out, job.passes, len(chosen), job.dpi, width, {n: said["said"] for n, said in ahead.items()},
+                         {n for n, f in enumerate(chosen, 1) if f.get("shadows")})
     slip: dict = {}
     infrared_late = infrared_place(out, len(chosen), width, job.dpi, infrared_ways(job.passes), slip)
     if slip:

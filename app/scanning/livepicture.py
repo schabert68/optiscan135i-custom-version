@@ -411,6 +411,9 @@ class LivePicture:
             (the author's picture of 2026-12-12); the join brings the passes together when the scan is over."""
             if only is None:
                 return row
+            if len(only) > 2:  # for the shadows of a slide: its bright parts stay as the pass before showed them
+                full = row.max(axis=1, keepdims=True) > only[2]
+                return np.where(full, was, np.clip(np.rint(row * only[1]), 0, 65535)).astype("<u2")
             out = np.zeros_like(was, dtype="<u2")
             for c, mine in enumerate(only[0]):
                 if mine:

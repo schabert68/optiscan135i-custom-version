@@ -174,6 +174,7 @@ def block_corr(x: np.ndarray, y: np.ndarray, start: int, dy: int, dx: int, margi
 GLOBAL_SHARE = 0.3
 OUTLIER_LINES = 2.0  # a block's shift this far from the median of it and its neighbours is taken for a mistake
 OUTLIER_PIXELS = 1
+END_LINES = 10.0  # the first and the last block have a neighbour on one side only: so far from it they are taken for a mistake
 
 
 def global_shift(fa: np.ndarray, fb: np.ndarray, margin: int) -> int:
@@ -184,16 +185,55 @@ def global_shift(fa: np.ndarray, fb: np.ndarray, margin: int) -> int:
     return int(g) if c >= GOOD else 0
 
 
+STILL_LINES = 100  # what stays the same over +-so many lines says nothing of where a line lies
+
+
+def moving(f: np.ndarray, r: int = STILL_LINES) -> np.ndarray:
+    """A feature (lines, pixels) without what does not change along the holder. A straight edge along it, such as a
+    horizon at sea in the middle of a picture lying along the film, looks the same at every shift, and as the strongest
+    thing in the strip it hid the grain and the small detail that do say where a line lies."""
+    total = np.concatenate([np.zeros((1, f.shape[1])), np.cumsum(f, axis=0)])
+    at = np.arange(len(f))
+    lo, hi = np.maximum(at - r, 0), np.minimum(at + r + 1, len(f))
+    return f - (total[hi] - total[lo]) / (hi - lo)[:, None]
+
+
+SHADOW_STRIPS = 11  # places across the holder where shadows to place a slide's longer pass by are looked for
+
+
+def shadow_views(short: np.ndarray, long: np.ndarray, ratio: float) -> tuple:
+    """The two passes of a slide as shift_map takes them: each cut off at the light at which the longer one is half way
+    to its ceiling, so that the bright parts are as flat in the one as in the other, and moved across so that the part
+    with the most detail in its shadows lies in the strip shift_map looks at."""
+    half = 0.5 * FULL
+    margin, wide = bt.REACH[1], bt.STRIP.stop - bt.STRIP.start
+    first, last = margin, short.shape[1] - wide - margin
+    if last <= first:
+        return np.minimum(short, half / ratio), np.minimum(long, half)
+    detail = {}
+    for x in np.linspace(first, last, SHADOW_STRIPS).astype(int):
+        part = np.minimum(short[bt.SKIP_LINES :: 1, x : x + wide, 1], half / ratio).astype(np.float64)
+        part = moving(np.diff(part, axis=1))
+        # detail is what a pixel shares with the line before it; noise is not
+        detail[int(x)] = float((part[1:] * part[:-1]).mean())
+    x = max(detail, key=detail.get) - margin
+    cut = lambda a, top: np.pad(np.minimum(a[:, x : x + wide + 2 * margin], top), ((0, 0), (bt.STRIP.start - margin, 0), (0, 0)))
+    return cut(short, half / ratio), cut(long, half)
+
+
 def shift_map(short: np.ndarray, long: np.ndarray) -> list:
     """[(centre line on the short pass, dy (fractional), dx, correlation)] per
     block of the green feature; long[i + dy] ~ short[i]. The blocks are looked
     for around the shift of the whole pass (global_shift)."""
     margin = bt.REACH[1]
-    fa, fb = bt.feature(short, 1, margin), bt.feature(long, 1, margin)
+    fa, fb = moving(bt.feature(short, 1, margin)), moving(bt.feature(long, 1, margin))
     g = global_shift(fa, fb, margin)
     fb = fb[g:] if g >= 0 else np.concatenate([np.zeros((-g, fb.shape[1])), fb])  # fb[i] now ~ fa[i] near the blocks
     rows = []
     for start in range(0, fa.shape[0] - bt.BLOCK + 1, bt.BLOCK):
+        if start + bt.BLOCK > fb.shape[0]:  # the pass ends before this block's place in it: what matches there is something else
+            rows.append((start + bt.SKIP_LINES + bt.BLOCK / 2, float(g), 0, -1.0))
+            continue
         (dy, dx), c = bt.block_shift(fa, fb, start)
         sub = float(dy)
         if c >= GOOD:
@@ -222,6 +262,10 @@ def line_shifts(rows: list, n: int) -> tuple:
     # wandering shift by a line once every block matched (global_shift found the first block too)
     dy = np.where(np.abs(dy - med(dy)) > OUTLIER_LINES, med(dy), dy)
     dx = np.where(np.abs(dx - med(dx)) > OUTLIER_PIXELS, med(dx), dx)
+    # the pass may end before the last block's place in it: the edge of a slide's mount then matched itself at another one
+    for end, near in ((0, 1), (-1, -2)):
+        if abs(dy[end] - dy[near]) > END_LINES:
+            dy[end], dx[end] = dy[near], dx[near]
     lines = np.arange(n)
     return np.interp(lines, pos, dy), np.rint(np.interp(lines, pos, dx)).astype(int), good
 
@@ -367,6 +411,96 @@ def after_overflow(longr: np.ndarray, clip: float) -> np.ndarray:
     return np.arange(w)[None, :] >= first[:, None]
 
 
+# ---- a longer pass for the shadows of a slide -------------------------------
+# On a negative every colour is given a pass that colour can take whole. A slide has no mask: its three colours run
+# full together, and a longer pass can only be for its shadows, with the light parts of the picture driven over the
+# sensor's ceiling on purpose. fit_scale and weight above are made for a pass that clips in its thinnest hundredth at
+# most: with half of a picture clipped the first line of fit_scale goes through clipped blocks, and after_overflow
+# gives up the ground beside every bright sky. These two are for such a pass.
+SHADOW_LINEAR = 0.5   # of the pass's highest level: below it a block is taken to be in the straight part
+SHADOW_SAG = 0.97     # a level at which the pass reads less than this of what the straight part says is its ceiling
+SHADOW_BINS = 40
+SHADOW_BIN_BLOCKS = 200
+AGREE_REACH = 8       # the two passes are compared in squares of 2 x 8 + 1 pixels
+AGREE = 0.02          # the share of the light they may differ by there (and by what the noise explains)
+
+
+def fit_shadows(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, c: int, ratio: float) -> tuple:
+    """(a, b, spread, clip) as fit_scale, for a pass whose bright parts, few or most of the picture, are over the
+    ceiling: the line goes through the blocks below half of the pass's highest level, and the ceiling is where the
+    blocks, in order of the light they should have, first fall under it. `ratio` of the two exposures: a line far
+    from it is no fit."""
+    x, y = block_means(short, longr, valid, c)
+    if x.size < 200:
+        raise MergeError("too few pixels with data to fit the scale (%s)" % NAMES[c])
+    top = float(np.percentile(y, 99.9))
+    # the straight part: blocks no pixel of which comes near the ceiling (a block across the edge of a bright part is a
+    # mean of clipped light and shadow), of what lies before a bright patch in its line where that is film enough
+    level = np.where(valid, longr[:, :, c], 0)
+    low = valid & (box_max(level) < 1.2 * SHADOW_LINEAR * top)
+    lx, ly = block_means(short, longr, low & ~after_overflow(level, 0.9 * top), c)
+    if (lx > np.percentile(x, 1) + 100).sum() < 1000:
+        lx, ly = block_means(short, longr, low, c)
+    if lx.size < 200 or np.ptp(lx) < 100:
+        raise MergeError("no shadows to join (%s)" % NAMES[c])
+    # as many blocks of each level: the black mount round a slide is most of what is dark, and alone it has no slope
+    level = np.digitize(lx, np.linspace(lx.min(), lx.max(), SHADOW_BINS))
+    some = np.concatenate([(at := np.flatnonzero(level == k))[:: max(1, len(at) // SHADOW_BIN_BLOCKS)] for k in np.unique(level)])
+    a, b, sd = robust_line(lx[some], ly[some])
+    if not 0.5 * ratio <= a <= 2 * ratio:
+        raise MergeError("the longer pass does not follow the first (%s: %.2f for %.2f)" % (NAMES[c], a, ratio))
+    pred, clip = a * x + b, FULL
+    edges = np.linspace(SHADOW_LINEAR * top, max(float(pred.max()), top), SHADOW_BINS + 1)
+    at = np.digitize(pred, edges)
+    for k in range(1, SHADOW_BINS + 1):
+        mine = at == k
+        if mine.sum() >= 8 and np.median(y[mine] / pred[mine]) < SHADOW_SAG:
+            clip = float(np.median(y[mine]))
+            break
+    return a, b, sd, clip
+
+
+def _squares(v: np.ndarray, r: int) -> np.ndarray:
+    """Sum of v (n, w) over +-r lines and pixels, less at the edges."""
+    for axis in (0, 1):
+        n = v.shape[axis]
+        total = np.concatenate([np.zeros_like(v.take([0], axis), np.float64), np.cumsum(v, axis=axis, dtype=np.float64)], axis=axis)
+        at = np.arange(n)
+        v = total.take(np.minimum(at + r + 1, n), axis) - total.take(np.maximum(at - r, 0), axis)
+    return v
+
+
+def agreeing(short: np.ndarray, other: np.ndarray, wt: np.ndarray, r: int = AGREE_REACH) -> np.ndarray:
+    """(n, w) in 0..1: 1 where the longer pass, brought to the scale of the first (`other`), shows the light the first
+    shows, 0 where it does not: the charge that ran on from a bright part, or an edge that does not lie on itself."""
+    out = np.zeros(wt.shape, np.float32)
+
+    def part(first: int) -> None:
+        a, b = max(0, first - r), min(len(wt), first + AT_ONCE + r)
+        on = wt[a:b] > 0
+        one = np.where(on, short[a:b].astype(np.float32), 0)
+        off = np.where(on, other[a:b] - one, 0)
+        count = np.maximum(_squares(on, r), 1)
+        mean = _squares(off, r) / count
+        noise = np.sqrt(np.maximum(_squares(off * off, r) / count - mean * mean, 0) / count)
+        most = AGREE * _squares(one, r) / count + 3 * noise + 1
+        got = np.clip(2 - np.abs(mean) / most, 0, 1)
+        out[first : first + AT_ONCE] = got[first - a : first - a + AT_ONCE]
+
+    for _ in in_order(part, range(0, len(wt), AT_ONCE)):
+        pass
+    return out
+
+
+def shadow_weight(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, fit: tuple) -> np.ndarray:
+    """(n, w) in 0..1 for one channel of a pass made for the shadows: 1 below W_ONE, 0 above W_ZERO of its ceiling,
+    and 0 where it does not show the same light as the first pass."""
+    a, b, _, clip = fit
+    m = box_max(np.where(valid, longr, 0))
+    w = np.where(valid, np.clip((W_ZERO * clip - m) / ((W_ZERO - W_ONE) * clip), 0, 1), 0).astype(np.float32)
+    return w * agreeing(short, (longr - np.float32(b)) / np.float32(a), w)
+
+
 class Joiner:
     """Running sum_i(w_i E_i y_i) / sum_i(w_i E_i) on the reference's grid."""
 
@@ -377,14 +511,16 @@ class Joiner:
         self.any = [np.ones(ref.shape[:2], np.uint8) for c in range(3)]    # passes with w > 0
         self.full = [np.ones(ref.shape[:2], np.uint8) for c in range(3)]   # passes with w = 1
 
-    def add(self, other: np.ndarray, valid: np.ndarray, fits: list, e: float) -> np.ndarray:
-        """Add a pass already on the reference's grid; returns its weights (n, w, 3)."""
+    def add(self, other: np.ndarray, valid: np.ndarray, fits: list, e: float, shadows: bool = False) -> np.ndarray:
+        """Add a pass already on the reference's grid; returns its weights (n, w, 3). `shadows`: one made for the
+        shadows of a slide (fit_shadows)."""
         wts = np.zeros(other.shape, np.float32)
         for c in range(3):
             a, b, _, clip = fits[c]
             # a pass no longer exposed than the reference is no nearer its
             # ceiling than the reference, which is used everywhere
-            wt = valid.astype(np.float32) if e <= self.e_ref else weight(other[:, :, c], valid, clip)
+            wt = (valid.astype(np.float32) if e <= self.e_ref else shadow_weight(self.ref[:, :, c], other[:, :, c], valid, fits[c])
+                  if shadows else weight(other[:, :, c], valid, clip))
             self.num[c] += wt * np.float32(e) * ((other[:, :, c] - np.float32(b)) / np.float32(a))
             self.den[c] += wt * np.float32(e)
             self.any[c] += (wt > 0).astype(np.uint8)
@@ -531,8 +667,9 @@ def report(entry: dict) -> None:
 
 # ---- one group -------------------------------------------------------------
 
-def join_group(frame, recs: list, log=print) -> tuple:
-    """(merged uint16, entry dict, Joiner) for the passes of one frame."""
+def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
+    """(merged uint16, entry dict, Joiner) for the passes of one frame. `shadows`: its longer passes are for the
+    shadows of a slide (fit_shadows)."""
     ref_rec, others = reference_first(recs)
     ref = raw_of(ref_rec)
     n = ref.shape[0]
@@ -545,17 +682,19 @@ def join_group(frame, recs: list, log=print) -> tuple:
             info["window_pixels"] = r["window"]
         try:
             other = raw_of(r)
-            rows = shift_map(ref, other)
+            longer = shadows and r["exposure"] > ref_rec["exposure"]
+            ratio = r["exposure"] / ref_rec["exposure"]
+            rows = shift_map(*(shadow_views(ref, other, ratio) if longer else (ref, other)))
             dy, dx, good = line_shifts(rows, n)
             otherr, valid = resample(other, dy, dx, n)
             del other
-            fits = [fit_scale(ref, otherr, valid, c) for c in range(3)]
+            fits = [fit_shadows(ref, otherr, valid, c, ratio) if longer else fit_scale(ref, otherr, valid, c) for c in range(3)]
         except MergeError as e:
             log("merge: frame %s pass %d dropped: %s" % (frame if frame is not None else "-", r["number"], e))
             entry["dropped"].append({"pass": r["number"], "reason": str(e)})
             entry["passes"].append(info)
             continue
-        j.add(otherr, valid, fits, r["exposure"])
+        j.add(otherr, valid, fits, r["exposure"], shadows)
         del otherr
         shifts = [rw[1] for rw in rows if rw[3] >= GOOD]
         info.update(used=True, blocks_matching=len(good), shift_lines=[float(min(shifts)), float(max(shifts))],

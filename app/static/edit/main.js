@@ -39,6 +39,10 @@ function showBw() {
   $("app").classList.toggle("bw", bw);
   $("app").classList.toggle("positive", film === "positive");
   $("app").classList.toggle("next-bw", nextFilm === "bw");
+  if ($("app").classList.contains("next-positive") !== (nextFilm === "positive")) {
+    $("app").classList.toggle("next-positive", nextFilm === "positive");
+    window.dispatchEvent(new Event("optiscan:next-film"));  // the Frames table: OptiScan is another thing for slides
+  }
   document.querySelectorAll("#film button").forEach((b) => b.classList.toggle("on", b.dataset.v === nextFilm));
   document.querySelectorAll("#scan-film button").forEach((b) => b.classList.toggle("on", b.dataset.v === film));
   if (!bw) return;

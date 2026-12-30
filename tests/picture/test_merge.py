@@ -359,6 +359,74 @@ class NPassesTest(unittest.TestCase):
         self.assertTrue((out / "compare.png").exists())
 
 
+@unittest.skipIf(np is None, "numpy is not installed")
+class ShadowsTest(unittest.TestCase):
+    """The longer pass of a slide, for its shadows: bright parts far over the ceiling, the black mount round it."""
+
+    N, W = 900, 5184
+
+    def slide(self, sky):
+        g = np.random.default_rng(1)
+        coarse = g.normal(size=(self.N // 6 + 1, self.W // 6 + 1)).repeat(6, 0).repeat(6, 1)[: self.N, : self.W]
+        density = 2.0 + 0.3 * coarse + 0.05 * g.normal(size=(self.N, self.W))
+        density[:, sky] = 0.35
+        density = np.clip(density, 0.15, 3.4)
+        density[:, :900] = density[:, 4300:] = 3.8
+        light = 10.0 ** -density
+        return np.repeat((light * 62000 / light.max())[:, :, None], 3, axis=2).astype(np.float32)
+
+    @staticmethod
+    def scanned(light, times, late, spill=0.0, seed=2):
+        g = np.random.default_rng(seed)
+        got = np.roll(light, late, 0) * times
+        if spill:
+            got = got + spill * np.cumsum(np.maximum(got - 65535, 0), axis=1) / 300
+        got = np.minimum(got + g.normal(0, 1, got.shape) * np.sqrt(np.maximum(got, 0)) + g.normal(0, 28, got.shape), 65535)
+        return np.clip(np.rint(got + 90), 0, 65535).astype(np.uint16)
+
+    def join(self, light, times, shadows, **how):
+        recs = [{"number": k, "raw": raw, "exposure": e, "backward": False, "window": None}
+                for k, raw, e in ((1, self.scanned(light, 1, 0), 2.0), (2, self.scanned(light, times, 9, seed=3, **how), 2.0 * times))]
+        merged, entry, _ = merge.join_group(1, recs, log=lambda text: None, shadows=shadows)
+        return recs[0]["raw"], merged, entry
+
+    def error(self, picture, light, where):
+        off = picture[20:-20].astype(np.float64) - light[20:-20] - 90
+        return off[where[20:-20]].std(), abs(off[where[20:-20]].mean())
+
+    def test_the_shadows_of_a_slide_come_out_cleaner_than_scanned_twice(self):
+        for name, sky in (("sky before the ground in a line", slice(1000, 2600)), ("after it", slice(2600, 4300))):
+            with self.subTest(name):
+                light = self.slide(sky)
+                dark = (light < 1500) & (light > 40)
+                first, joined, entry = self.join(light, 4, True)
+                twice = self.join(light, 1, False)[1]
+                self.assertTrue(entry["passes"][0]["used"])
+                self.assertAlmostEqual(entry["passes"][0]["fit"]["green"]["a"], 4, delta=0.05)
+                once, off = self.error(first, light, dark)[0], self.error(joined, light, dark)
+                self.assertLess(off[0], 0.5 * once)
+                self.assertLess(off[1], 1.0)  # and no other tone
+                self.assertLess(abs(self.error(twice, light, dark)[0] / once - 0.71), 0.03)
+                bright = light > 25000
+                self.assertTrue((joined[bright] == first[bright]).all())  # the clipped sky is the first pass's own
+
+    def test_light_that_spilt_over_is_not_taken_for_picture(self):
+        light = self.slide(slice(1000, 2600))
+        dark = (light < 1500) & (light > 40)
+        first, joined, _ = self.join(light, 4, True, spill=0.02)
+        once, off = self.error(first, light, dark), self.error(joined, light, dark)
+        self.assertLess(off[0], 1.05 * once[0])
+        self.assertLess(off[1], 3.0)
+
+    def test_a_pass_that_is_not_longer_is_left_out(self):
+        """As the simulated scanner has it: the same light at any exposure. The frame stays the first pass."""
+        light = self.slide(slice(2600, 4300))
+        recs = [{"number": k, "raw": self.scanned(light, 1, 0), "exposure": e, "backward": False, "window": None} for k, e in ((1, 2.0), (2, 8.0))]
+        merged, entry, _ = merge.join_group(1, recs, log=lambda text: None, shadows=True)
+        self.assertTrue(entry["reference_only"])
+        self.assertTrue((merged == recs[0]["raw"]).all())
+
+
 if __name__ == "__main__":
     unittest.main()
 

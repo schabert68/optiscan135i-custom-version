@@ -671,15 +671,19 @@ class Station(LivePicture):
                     or any(not isinstance(w, dict) or not real(w.get("exposure")) or not (w["exposure"] == 0 or 1 <= w["exposure"] <= most)
                            or not all(isinstance(w.get(key, False), bool) for key in ("twice", "infrared")) for w in wanted)):
                 raise ValueError(f"One exposure for each of the {len(plan['frames'])} frames: a number from 1 to {most}, or 0 to leave it out.")
-            chosen = []
+            chosen, slides = [], film_choice(self.scans) == "positive"
             for f, w in zip(plan["frames"], wanted):
                 if w["exposure"]:
                     e = w["exposure"]
                     longer = [s for s in f["sweep"][1:] if s >= meter.APART * e] if w.get("colours") else []
+                    shadows = None
+                    if slides and w.get("colours"):  # a slide: one longer pass, for its shadows; a preview shows nothing of it
+                        shadows = meter.shadow_exposure(e, most) if options.get("preview") is not True else None
+                        longer = [shadows] if shadows else []
                     sweep = [e, *longer]
                     if w.get("twice") and options.get("preview") is not True:
                         sweep.append(sweep[-1])
-                    chosen.append({**f, "exposure": e, "sweep": sweep, **({"infrared": False} if w.get("infrared") is False else {})})
+                    chosen.append({**f, "exposure": e, "sweep": sweep, **({"shadows": True} if shadows else {}), **({"infrared": False} if w.get("infrared") is False else {})})
             if not chosen:
                 raise ValueError("No frame chosen.")
         except ValueError as e:

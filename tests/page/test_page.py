@@ -812,6 +812,22 @@ console.log(JSON.stringify(log));
         self.assertEqual(json.loads(done.stdout), [
             True, True, 1, "a gives way to a+", "a+ hears webglcontextlost", "input", "resize", "bring 3", 0, None, 5, "", None, False])
 
+    def test_optiscan_of_a_slide_is_one_longer_pass(self):
+        """As the server has it (meter.shadow_exposure), so that the time and the hint of a row are of the pass that is made."""
+        from optiscan.film import meter
+        js = SCRIPTS["scanner.js"]
+        body = js[js.index("const TWICE = "):js.index("// One orange button")]
+        asked = [1, 1.7, 2, 2.3, 5.4, 6.1, 6.2, 8]
+        code = "let positive = true; const most = () => 8, $ = () => ({ classList: { contains: () => positive } });\n" + body + f"""
+const f = {{ sweep: [1.5, 2.5, 6] }}, of = {json.dumps(asked)};
+const slide = of.map((e) => passesOf(f, {{ colours: true }}, e)), plain = passesOf(f, {{}}, 2), both = passesOf(f, {{ colours: true, twice: true }}, 1);
+positive = false;
+console.log(JSON.stringify([slide, plain, both, passesOf(f, {{ colours: true }}, 1.5)]));"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.stderr, "")
+        want = [[e] + ([x] if (x := meter.shadow_exposure(e, 8)) else []) for e in asked]
+        self.assertEqual(json.loads(done.stdout), [want, [2], [1, 4, 4], [1.5, 2.5, 6]])
+
     def test_a_view_moved_is_not_a_correction(self):
         """Moving and zooming keep the step back (Undo reset) and do not have the small pictures made again."""
         js = SCRIPTS["main.js"]
