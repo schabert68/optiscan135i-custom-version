@@ -153,7 +153,7 @@ class Kept(Served):
         self.assertEqual(got["size"], [500, 500])
 
     def test_bad_names_are_a_400(self):
-        for bad in ("{x}", 5, "{"):
+        for bad in (5, ["{frame}"], "x" * 200):
             self.assertEqual(self.call("/api/export", {"frames": [1], "names": bad, "targets": [{"format": "jpeg"}]})[0], 400)
 
     def test_the_preview_shows_it_and_the_dng_does_not(self):
