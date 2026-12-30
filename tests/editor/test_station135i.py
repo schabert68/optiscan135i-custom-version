@@ -358,6 +358,64 @@ class WithInfrared(Rounds):
         middle = {f["number"]: (f["window"][0] + f["window"][1]) // 2 for f in about["frames"]}
         self.assertEqual([int(stored[middle[n], 2500]) for n in (4, 5, 6)], [65535, 52000, 52000])
 
+    def cut(self, windows, folder=None):
+        (self.folder / (folder or self.name) / "cut.json").write_text(json.dumps({"windows": [list(w) for w in windows]}))
+
+    def test_the_boxes_of_the_cut_window_go_for_the_scan(self):
+        """A box set on the preview was forgotten by the scan (an owner, 2026-12-30)."""
+        io, station = self.connected()
+        self.previewed(station)
+        plain = station.plan(self.folder / self.name)["frames"]
+        found = [[f["window"][0] // 12, f["window"][1] // 12, *f["window"][2:]] for f in plain]
+        box = [found[4][0] + 60, found[4][1] - 30, found[4][2] + 500, found[4][3] - 300]
+        self.cut([*found[:2], *found[3:4], box, found[5]])  # the third taken out, the fifth made smaller
+        plan = station.plan(self.folder / self.name)["frames"]
+        self.assertEqual([f["number"] for f in plan], [1, 2, 4, 5, 6])
+        self.assertEqual([f["window"] for f in plan], [plain[i]["window"] for i in (0, 1, 3, 4, 5)])  # scanned whole
+        self.assertEqual([("crop" in f, "shown" in f) for f in plan], [(False, False)] * 3 + [(True, True), (False, False)])
+        self.assertEqual((plan[3]["shown"][0] // 12, plan[3]["crop"][2:]), (box[0], box[2:]))
+        for half in (False, True):
+            station.scan_frames({"name": self.name, "exposures": [0, 0, 0, 1, 1], "mirror": False, "half": half})
+            s = wait(station)
+            self.assertIsNone(s["error"])
+            made = json.loads((Path(s["last_scan"]) / "cut.json").read_text())["windows"]
+            about = json.loads((Path(s["last_scan"]) / "scan.json").read_text())
+            self.assertEqual([f["number"] for f in about["frames"]], [5, 6])
+            want = [v // 2 if half and i < 2 else v for i, v in enumerate(plan[3]["crop"])]
+            self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(made[0], want)), (made[0], want))
+            self.assertEqual(made[0], about["frames"][0]["window"])
+
+    def test_the_boxes_through_a_preview_of_the_frames(self):
+        """Preview again passes over the frames: its picture shows the boxes set before, and those set on it count for the scan."""
+        io, station = self.connected()
+        self.previewed(station)
+        found = [[f["window"][0] // 12, f["window"][1] // 12, *f["window"][2:]] for f in station.plan(self.folder / self.name)["frames"]]
+        first = [found[5][0] + 40, *found[5][1:]]
+        self.cut([*found[:5], first])
+        station.scan_frames({"name": self.name, "exposures": [0, 0, 0, 0, 0, 1], "mirror": False, "preview": True})
+        again = Path(wait(station)["last_scan"])
+        self.assertEqual(json.loads((again / "cut.json").read_text())["windows"][5], first)
+        second = [*first[:3], first[3] - 700]
+        self.cut([*found[:5], second], again.name)
+        plan = station.plan(self.folder / self.name)["frames"]
+        self.assertEqual([plan[5]["shown"][0] // 12, plan[5]["shown"][1] // 12, *plan[5]["shown"][2:]], second)
+        (again / "cut.json").unlink()  # Find again
+        self.assertFalse(any("crop" in f for f in station.plan(self.folder / self.name)["frames"]))
+
+    def test_a_frame_made_two_and_one_put_in(self):
+        io, station = self.connected()
+        self.previewed(station)
+        found = [[f["window"][0] // 12, f["window"][1] // 12, *f["window"][2:]] for f in station.plan(self.folder / self.name)["frames"]]
+        middle = sum(found[1][:2]) // 2
+        self.cut([found[0], [found[1][0], middle, *found[1][2:]], [middle, *found[1][1:]], *found[2:]])
+        plan = station.plan(self.folder / self.name)["frames"]
+        self.assertEqual([f["number"] for f in plan], [1, 2, 7, 3, 4, 5, 6])
+        self.assertTrue(all(a["window"][1] <= b["window"][0] for a, b in zip(plan, plan[1:])))
+        station.scan_frames({"name": self.name, "exposures": [0, 1, 1, 0, 0, 0, 0], "mirror": False})
+        s = wait(station)
+        self.assertIsNone(s["error"])
+        self.assertEqual([f["number"] for f in json.loads((Path(s["last_scan"]) / "scan.json").read_text())["frames"]], [2, 7])
+
     def test_no_frame_with_infrared(self):
         io, station = self.connected()
         self.previewed(station)

@@ -367,15 +367,16 @@ const keepPicks = () => {
   if (!plan) return;
   const rows = frameRows();
   sessionStorage.setItem("optiscan-frame-picks", JSON.stringify({ name: plan.name,
-    picks: wanted().map((w, i) => ({ ...w, empty: !!plan.frames[i].empty, set: +rows[i].querySelector(".exp").value, own: +rows[i].querySelector(".exp").value !== plan.frames[i].advised })) }));
+    picks: wanted().map((w, i) => ({ ...w, n: plan.frames[i].number, empty: !!plan.frames[i].empty, set: +rows[i].querySelector(".exp").value, own: +rows[i].querySelector(".exp").value !== plan.frames[i].advised })) }));
 };
 function restorePicks() {
   let was = null;
   try { was = JSON.parse(sessionStorage.getItem("optiscan-frame-picks")); } catch (e) { /* none */ }
-  if (!was || was.picks?.length !== plan.frames.length) return;
-  const same = was.name === plan.name;
+  const same = was?.name === plan.name;
+  if (!was?.picks || (!same && was.picks.length !== plan.frames.length)) return;
   frameRows().forEach((r, i) => {
-    const w = was.picks[i], box = r.querySelector(".colours");
+    const w = same ? was.picks.find((x) => (x.n ?? was.picks.indexOf(x) + 1) === plan.frames[i].number) : was.picks[i], box = r.querySelector(".colours");
+    if (!w) return;  // a frame put in on the Cut table since
     if (same || !!w.empty === !!plan.frames[i].empty) r.querySelector(".on").checked = !!w.exposure;  // film where there was none, or none where there was: as the preview says
     if (w.set && (same || w.own)) r.querySelector(".exp").value = w.set;
     else if (w.exposure && same) r.querySelector(".exp").value = w.exposure;
@@ -424,7 +425,10 @@ async function loadPlan(same = false) {
       + `<span class="time"></span>`
       + `<button class="one" title="Scan frame ${f.number} alone, now, with the choices of this row: added to the last scan of frames of this film, the frames scanned before stay">&#9654;</button>`;
     for (const input of row.querySelectorAll("input")) input.oninput = () => { framesNote(); keepPicks(); };
-    row.querySelector(".pick").onclick = () => document.querySelector(`#strip-box .win[data-label="${f.number}"]`)?.click();  // the frame of that number on the film
+    row.querySelector(".pick").onclick = () => {  // the frame of that number on the film; of a preview with boxes taken out, the one in its place
+      const wins = [...document.querySelectorAll("#strip-box .win")], i = plan.frames.indexOf(f);
+      (wins.length === plan.frames.length ? wins[i] : wins.find((w) => w.dataset.label === String(f.number)))?.click();
+    };
     row.querySelector(".one").onclick = () => scanFrames(f.number);
     list.append(row);
   }
@@ -447,6 +451,8 @@ async function loadPlan(same = false) {
 }
 emptyTable();
 loadPlan();
+// A box set, taken out or put in on the Cut table: the scan goes by it, and so does the table (Station._crops_of).
+for (const name of ["optiscan:cut", "optiscan:opened"]) window.addEventListener(name, () => { if (!snap?.busy) loadPlan(true); });
 // The holder in the scanner (editor.json "holder", read by scanner.holder_choice on the server). A change finds the frames
 // of the preview anew at once, and the open scan is cut anew with it (POST /api/cut/holder) unless its frames were set by
 // hand in Cut: those stay as they are.

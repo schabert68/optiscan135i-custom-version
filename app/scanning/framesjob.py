@@ -110,8 +110,9 @@ class FramesJob:
         return [window[0] * 2, window[1] * 2, *window[2:]] if self.ultra else list(window)
 
     def laid_window(self, f: dict) -> list:
-        """Where a frame is cut in the pass made here: its window of the plan, or the one the person cut."""
-        return self.along(across_window(f.get("cut", f["window"]), self.across))
+        """Where a frame is cut in the pass made here: the box the person set for it in the Cut window of the preview, else its window
+        of the plan."""
+        return self.along(across_window(f.get("crop") or f.get("cut", f["window"]), self.across))
 
     def plan(self, position, infrared, before: list, forward: bool = False) -> None:
         """The passes, and where each frame lies in the scan's own lines. `position`: where the holder of an open strip
@@ -145,7 +146,8 @@ class FramesJob:
             per_line = frames.DPI // self.dpi
             late = round(framescan.PREVIEW_EARLY / per_line) if self.strip else 0  # where the picture of a pass from the far end lies
             self.chosen = [{**f, "first_line": first[n]["at_line"] + late,
-                            "window": [f["window"][0] // per_line, -(-f["window"][1] // per_line), *f["window"][2:]]}
+                            "window": [f["window"][0] // per_line, -(-f["window"][1] // per_line), *f["window"][2:]],
+                            **({"shown": [f["shown"][0] // per_line, -(-f["shown"][1] // per_line), *f["shown"][2:]]} if f.get("shown") else {})}
                            for n, f in enumerate(self.chosen, 1)]
         else:  # each frame's part of the chain begins half way from the frame before
             self.chosen = [{**f, "first_line": first[n]["at_line"]} for n, f in enumerate(self.chosen, 1)]
@@ -422,7 +424,7 @@ def put_together(job: FramesJob, scans: Path) -> dict:
             wide.halve(out / f"part-{n}.raw", width)
         halve_infrared(out, len(chosen), width, infrared_late)
         chosen = [{**f, "first_line": f["first_line"] // 2, "window": job.along(f["window"]),
-                   **({"cut": job.along(f["cut"])} if f.get("cut") else {})} for f in chosen]
+                   **{key: job.along(f[key]) for key in ("cut", "crop") if f.get(key)}} for f in chosen]
     lines = [(out / f"part-{n}.raw").stat().st_size // (width * 6) for n in range(1, len(chosen) + 1)]
     said = [{"number": f["number"], "exposure": f["exposure"], "passes": f["sweep"], **j,
              **({"fill": fills[n]} if n in fills else {})} for n, (f, j) in enumerate(zip(chosen, joined), 1)]
@@ -433,7 +435,8 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     numbers = {f["number"] for f in chosen}
     if job.kept is None:
         along = job.along if job.ultra else list  # half resolution has its frames in its own lines already
-        laid = chosen if job.preview else [{**f, "window": along(across_window(f.get("cut", f["window"]), job.across))} for f in chosen]
+        laid = [{**f, "window": f.get("shown", f["window"])} for f in chosen] if job.preview else [
+            {**f, "window": along(across_window(f.get("crop") or f.get("cut", f["window"]), job.across))} for f in chosen]
         join_frames(out, laid, job.out_dpi, width)
         join_infrared(out, None, [f["first_line"] for f in laid], infrared_late, job.out_dpi, width, lines)
         said = [{**f, "window": list(g["window"])} for f, g in zip(said, laid)]  # where each frame lies: app/scans/openscan.py's film_numbers
@@ -448,7 +451,7 @@ def put_together(job: FramesJob, scans: Path) -> dict:
         was = {n: {**f, **({"window": cut[n]} if n in cut else {})} for n, f in was.items()}
     # a preview has every frame of the holder; a scan the frames scanned now or before
     there = job.every if job.preview else [f for f in job.every if f["number"] in numbers or f["number"] in was]
-    windows = ([[f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE), *f["window"][2:]] for f in there] if job.preview
+    windows = ([[w[0] // PLAN_SCALE, -(-w[1] // PLAN_SCALE), *w[2:]] for w in (f.get("shown", f["window"]) for f in there)] if job.preview
                else [list(was[f["number"]]["window"]) if f["number"] not in numbers and was.get(f["number"], {}).get("window")  # where the pass before laid it
                      else job.laid_window(f) for f in there])
     # a frame that stays, stays to its edge

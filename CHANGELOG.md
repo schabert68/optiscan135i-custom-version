@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.0.2
+
+- **The boxes set in Cut on a preview go for the scan.** A frame made smaller, larger or moved there is cut so in the scan; one taken out is not
+  scanned, one put in or split has a row of its own. Each picture is still scanned whole, so its box can be made larger again without a new
+  scan. Before, the scan went by the frames the preview had found.
+
 ## OptiScan 135i 1.0.1
 
 - **Mark dust and Scan twice are for single images only.** Their two boxes under "Whole strip, high resolution" are gone: that scan is one plain

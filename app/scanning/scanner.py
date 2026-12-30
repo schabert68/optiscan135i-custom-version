@@ -529,7 +529,8 @@ class Station(LivePicture):
             return {"error": "Frames are measured on a preview: press Preview first."}
         holder, model = holder_choice(self.scans), model_of(folder)
         longest = self._longest(model)
-        key = (str(folder), raw.stat().st_mtime_ns, holder, longest)
+        crops = self._crops_of(folder)
+        key = (str(folder), raw.stat().st_mtime_ns, holder, longest, crops)
         with self._lock:
             if self._plan and self._plan[0] == key:
                 return self._plan[1]
@@ -538,6 +539,10 @@ class Station(LivePicture):
         result = meter.measure(frames.words(memoryview(data).cast("B")), white_line=folder / meter.WHITE_LINE, holder=holder, level=level, model=model)
         found = result.get("found") or {}
         marks = found.get("frames") or []
+        rows = [(n, f, None, n <= len(marks) and bool(marks[n - 1].get("empty"))) for n, f in enumerate(result["frames"], 1)]
+        if crops:
+            rows = self._cropped(rows, crops, lambda windows: meter.measure(
+                frames.words(memoryview(data).cast("B")), white_line=folder / meter.WHITE_LINE, windows=windows, level=level, model=model)["frames"])
         def exposures(f: dict) -> dict:
             """What the frame's film can take (meter.frame_plan), "limits" and "sweep" held to the longest pass there is."""
             of = meter.frame_plan(f["picture_peak"], min(FRAME_MOST, longest), result["open_light"], level, well=model.profile.well)
@@ -550,22 +555,66 @@ class Station(LivePicture):
         # what the preview found (optiscan/film/framefind.py): the holder and the frames, for the page to say; a frame longer
         # than a window of the strip holder is planned as one pass over its lines (never run on a scanner, 2026-12-18)
         out = {"name": folder.name, "holder": {
-            "label": framefind.describe(found, len(result["frames"])), "holder": found.get("holder"), "chosen": holder,
+            "label": framefind.describe(found, len(rows)), "holder": found.get("holder"), "chosen": holder,
             "fallback": bool(found.get("fallback")), "holes": found.get("holes"), "notes": found.get("notes", [])},
             "longest_exposure": min(FRAME_MOST, longest), "not_measured": result.get("not_measured") or [], "frames": [
             {"number": n, "first_line": f["pass"]["first_line"], "lines": f["pass"]["lines"],
              "window": [f["lines"][0] * PLAN_SCALE, f["lines"][1] * PLAN_SCALE, *f["pixels"]],
              # where the frame lies in a pass at 3600 dpi, which comes fewer lines late than the preview (meter.to_3600): its cut there
              "cut": [meter.to_3600(f["lines"][0], meter.PRESCAN_DPI), meter.to_3600(f["lines"][1], meter.PRESCAN_DPI), *f["pixels"]],
+             # the person's box of the Cut window, where it is another: in the lines of a pass at 3600 dpi, and in those of the preview as "window"
+             **({"crop": [meter.to_3600(crop[0], meter.PRESCAN_DPI), meter.to_3600(crop[1], meter.PRESCAN_DPI), *crop[2:]],
+                 "shown": [crop[0] * PLAN_SCALE, crop[1] * PLAN_SCALE, *crop[2:]]} if crop else {}),
              "pixels": list(f["pass"]["pixels"]), "seconds": round(f["pass"]["lines"] * meter.seconds_per_line(model), 1),
              # "advised": the longest exposure the frame's film takes in all three colours; "sweep": the passes
              # of the mode that gives green and blue a pass of their own
              **exposures(f),
              # a window of the strip holder without film: the page leaves it out of Scan unless the person ticks it
-             **({"empty": True} if n <= len(marks) and marks[n - 1].get("empty") else {})}
-            for n, f in enumerate(result["frames"], 1)]}
+             **({"empty": True} if empty else {})}
+            for n, f, crop, empty in rows]}
         with self._lock:
             self._plan = (key, out)
+        return out
+
+    def _crops_of(self, folder: Path) -> tuple | None:
+        """The boxes the person set in the Cut window for preview `folder`: of the last preview made of its frames, where there is
+        one (its picture is the one shown), else its own; the newer where both have some. None: as they were found."""
+        last = self._preview_base(folder.name) if folder.parent == self.scans else None
+        kept = []
+        for d in ({last} if last and last != folder else set()) | {folder}:
+            try:
+                windows = jsonfile.read(d / CUT_FILE).get("windows")
+                if isinstance(windows, list) and windows and all(isinstance(w, list) and len(w) == 4 and all(isinstance(v, int) for v in w) for w in windows):
+                    kept.append(((d / CUT_FILE).stat().st_mtime_ns, tuple(tuple(w) for w in windows)))
+                elif d == last:
+                    return None  # found anew there
+            except OSError:
+                pass
+        return max(kept)[1] if kept else None
+
+    @staticmethod
+    def _cropped(rows: list, crops: tuple, measure) -> list:
+        """The frames of a plan, [(number, what was measured, None, whether it is empty)], as the person's boxes `crops` (windows of
+        the preview, in order) have them: (number, measured, box or None where it is the frame found, empty). A box is of the
+        frame it lies over by more than half; that frame is scanned whole, and as far as the box goes beyond it, so that
+        the box can be made larger again afterwards. A frame no box is left of is out. Two boxes over one frame, and a box
+        where nothing was found, are frames of their own; a new one has a number no frame has, for the scans of a strip add up by their numbers."""
+        shared = lambda c, f: min(c[1], f["lines"][1]) - max(c[0], f["lines"][0]) if min(c[3], f["pixels"][1]) > max(c[2], f["pixels"][0]) else 0  # noqa: E731
+        of = []
+        for c in crops:
+            best = max(rows, key=lambda r: shared(c, r[1]), default=None)
+            of.append(best if best and shared(c, best[1]) > 0.5 * min(c[1] - c[0], best[1]["lines"][1] - best[1]["lines"][0]) else None)
+        whole = []
+        for c, row in zip(crops, of):
+            f = (*row[1]["lines"], *row[1]["pixels"]) if row and sum(o is row for o in of) == 1 else c
+            whole.append((min(c[0], f[0]), max(c[1], f[1]), min(c[2], f[2]), max(c[3], f[3])))
+        whole = [w if (i == 0 or whole[i - 1][1] <= w[0]) and (i + 1 == len(whole) or w[1] <= whole[i + 1][0]) else c for i, (w, c) in enumerate(zip(whole, crops))]
+        out, given, free = [], set(), max((r[0] for r in rows), default=0) + 1
+        for c, w, row, f in zip(crops, whole, of, measure(whole)):
+            number = row[0] if row and row[0] not in given else free
+            free += number == free
+            given.add(number)
+            out.append((number, f, None if c == w else list(c), bool(row and row[3])))
         return out
 
     def _longest(self, model) -> float:
