@@ -7,7 +7,7 @@ import { createDetail } from "./detail.js";
 import { count, noteOf, paint } from "./histogram.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
-import { clampPatch, clean, CURVES, curveTable, displayed, fullText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, TILE_ROUND, zoomPatch } from "./ring.js";
+import { clampPatch, clean, CURVES, curveTable, displayed, fullText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, startContrast, startWith, TILE_ROUND, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
 let canvas = $("gl");  // another one after the system took the graphics from it (revive)
@@ -36,6 +36,7 @@ let film = nextFilm;
 let bw = film === "bw";
 const look = (s) => (bw ? mono(s) : film === "positive" ? slide(s) : s);
 function showBw() {
+  startWith(film);
   $("app").classList.toggle("bw", bw);
   $("app").classList.toggle("positive", film === "positive");
   $("app").classList.toggle("next-bw", nextFilm === "bw");
@@ -70,6 +71,15 @@ function setFilm(to, next = false) {
     .catch(() => { $("message").textContent = "The server did not take the kind of film"; });
 }
 function filmTaken(to) {
+  const was = startContrast(film), now = startContrast(to), scan = state.scan;
+  if (was !== now) for (const [n, s] of Object.entries(state.settings)) {  // a frame nobody has corrected starts as this film does
+    if (dirty.has(+n)) { if (s.contrast === was) s.contrast = now; continue; }
+    json(`/api/frame/${n}/settings`).then((kept) => {
+      if (state.scan !== scan || film !== to || dirty.has(+n) || !state.settings[n] || !(kept.contrast > 0)) return;
+      state.settings[n].contrast = kept.contrast;
+      if (+n === state.frame) { updateUi(); requestRedraw(); }
+    }).catch(() => {});
+  }
   film = to;
   bw = film === "bw";
   version = Date.now();  // the small pictures are developed as this film from now on

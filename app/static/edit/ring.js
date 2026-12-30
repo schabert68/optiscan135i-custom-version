@@ -11,6 +11,10 @@ export const DEFAULTS = {
   ranges: Object.fromEntries(RANGES.map((r) => [r, { cmy: [0, 0, 0], brightness: 0 }])),
   curves: Object.fromEntries(CURVES.map((c) => [c, IDENTITY()])),
 };
+// The contrast a frame nobody has corrected starts with: that of the open scan's film (chain.start_contrast).
+export const startContrast = (film) => (film === "colour" ? 1.3 : DEFAULTS.contrast);
+let start = DEFAULTS.contrast;
+export const startWith = (film) => { start = startContrast(film); };
 export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100] };
 export const PATCH_SIZE = [0.05, 1.5];  // 1.5: a 3:2 frame fits the square in both rotations
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -90,7 +94,7 @@ export function rangeDelta(r) {
 }
 
 export function clean(s) {
-  const o = { ...DEFAULTS, ...(s || {}) };
+  const o = { ...DEFAULTS, contrast: start, ...(s || {}) };
   o.cmy = normalizeCmy((o.cmy || DEFAULTS.cmy).slice(0, 3).map(Number));
   for (const k in LIMITS) o[k] = clamp(Number(o[k]), ...LIMITS[k]);
   o.rotation = ((Math.round(o.rotation / 90) % 4) + 4) % 4 * 90;

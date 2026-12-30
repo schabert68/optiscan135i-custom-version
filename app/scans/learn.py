@@ -32,7 +32,7 @@ from optiscan.picture import chain
 
 FILE = "learned.jsonl"  # in the scans folder: an example a line, a later line of the same frame in place of the earlier
 PREF = "learn"          # editor.json: true when the person switched the learning on
-AUTO = 1  # of what Auto gives. Raised by hand when it changes: corrections of another Auto say nothing of this one's (tests/editor/test_learn.py)
+AUTO = 2  # of what Auto gives. Raised by hand when it changes: corrections of another Auto say nothing of this one's (tests/editor/test_learn.py)
 STRIPS = 60             # the last strips of a kind of film that are learned from: a taste changes
 LINES = 4000            # lines of the file over which it is written anew without those that no longer count
 
@@ -73,8 +73,8 @@ _models: dict = {}        # (file, film, model): (the file's time and size, Mode
 
 
 # ---- a correction as numbers and back ----
-def vector(settings: dict) -> np.ndarray:
-    """The corrections of a frame less Auto's (chain.DEFAULTS), in units (PARTS); the turn and the place are none."""
+def vector(settings: dict, film: str = "") -> np.ndarray:
+    """The corrections of a frame less Auto's (chain.DEFAULTS, with the contrast `film` starts with), in units (PARTS); the turn and the place are none."""
     s = settings if isinstance(settings, chain.Clean) else chain.clean(settings)
 
     def pair(cmy):  # what moves a colour: red and blue less green (the same added to all three changes nothing)
@@ -84,13 +84,13 @@ def vector(settings: dict) -> np.ndarray:
         table = chain.curve_table(s["curves"][name])
         return [float(table[round(x * 255)]) - round(x * 255) / 255 for x in CURVE_AT]
 
-    v = [s["brightness"], s["contrast"] - chain.CONTRAST, *(s["ranges"][r]["brightness"] for r in chain.RANGES), *bent("master"),
+    v = [s["brightness"], s["contrast"] - chain.start_contrast(film), *(s["ranges"][r]["brightness"] for r in chain.RANGES), *bent("master"),
          s["saturation"] - chain.SATURATION, *pair(s["cmy"]), *(c for r in chain.RANGES for c in pair(s["ranges"][r]["cmy"])),
          *(y for name in ("red", "green", "blue") for y in bent(name)), s["sharpen"], s["grain"], s["microcontrast"]]
     return np.asarray(v, dtype=np.float64) / _UNIT
 
 
-def look(v: np.ndarray, grain: bool = True) -> dict:
+def look(v: np.ndarray, grain: bool = True, film: str = "") -> dict:
     """The settings of `v` (vector), no more than PARTS allows and in the steps of the sliders: what is less than half a
     step is no correction. `grain`: the grain slider is on the page; without it no frame starts with a grain unseen."""
     x = np.clip(np.nan_to_num(np.asarray(v, dtype=np.float64)) * _UNIT, -_MOST, _MOST)
@@ -110,7 +110,7 @@ def look(v: np.ndarray, grain: bool = True) -> dict:
     colours, rgb = x[_AT["tones colour"]].reshape(3, 2), x[_AT["curves"]].reshape(3, 5)
     return chain.clean({
         "brightness": step(x[_AT["brightness"]][0], 1),
-        "contrast": step(chain.CONTRAST + x[_AT["contrast"]][0], 0.05, 2),
+        "contrast": step(chain.start_contrast(film) + x[_AT["contrast"]][0], 0.05, 2),
         "saturation": step(chain.SATURATION + x[_AT["saturation"]][0], 0.05, 2),
         "cmy": cmy(x[_AT["colour"]]),
         "ranges": {r: {"cmy": cmy(colours[i]), "brightness": step(x[_AT["tones"]][i], 0.5, 1)} for i, r in enumerate(chain.RANGES)},
@@ -129,13 +129,18 @@ def corrections(settings: dict) -> dict:
 NONE = corrections({})  # Auto as it is
 
 
+def none(film: str) -> dict:
+    """Auto as it is for this kind of film."""
+    return {**NONE, "contrast": chain.start_contrast(film)}
+
+
 # ---- what a frame looks like ----
-def tone(d: np.ndarray, numbers: dict, n: int, as_film=lambda s: s) -> list[float]:
+def tone(d: np.ndarray, numbers: dict, n: int, as_film=lambda s: s, film: str = "") -> list[float]:
     """Three numbers of frame `n` as Auto develops it, from its balanced density `d` (develop.density): how far Auto moved
     it against its strip, and the middle and the spread of its brightness. `as_film`: Scan.look. Some twenty thousand
     pixels are read, the same ones whether the whole density is given or sample() of the picture it is made from."""
     f = numbers["frames"][n - 1]
-    y = chain.render(d, as_film(chain.clean({})), numbers["exposure"], f["black"], f["white"], f["pivot"]) @ chain.LUMA
+    y = chain.render(d, as_film(chain.clean({"contrast": chain.start_contrast(film)})), numbers["exposure"], f["black"], f["white"], f["pivot"]) @ chain.LUMA
     low, middle, high = np.percentile(y, [25, 50, 75])
     return [round(float(v), 4) for v in (f.get("shift") or 0.0, middle, high - low)]
 
@@ -159,7 +164,7 @@ def example(frame: str, strip: str, film: str, model: str, tone_: list, auto: di
     if film == "bw":  # colour corrections are put away there: kept with the frame, but not seen
         settings = {**chain.mono(chain.clean(settings)), "saturation": chain.SATURATION}
     return {"frame": frame, "strip": strip, "film": film, "model": model, "version": AUTO, "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "tone": tone_, "auto": auto, "settings": corrections(settings)}
+            "tone": tone_, "auto": auto, "settings": corrections({"contrast": chain.start_contrast(film), **settings})}
 
 
 def _sound(e) -> bool:
@@ -233,8 +238,9 @@ class Model:
         strips = list(dict.fromkeys(e["strip"] for e in reversed(examples)))[:STRIPS]  # the last ones exported from
         self.examples = [e for e in examples if e["strip"] in strips]
         self.strips = len(strips)
+        self.film = examples[0]["film"] if examples else ""
         self.x = np.array([(np.asarray(e["tone"], dtype=np.float64) - TONE_MIDDLE) / TONE_UNIT for e in self.examples]).reshape(-1, 3)
-        self.t = np.array([vector(e["settings"]) for e in self.examples]).reshape(-1, SIZE)
+        self.t = np.array([vector(e["settings"], self.film) for e in self.examples]).reshape(-1, SIZE)
         self.of = np.array([strips.index(e["strip"]) for e in self.examples], dtype=int)
         self.share = self._proved()
 
@@ -279,8 +285,8 @@ class Model:
         if not self.share.any():
             return None
         at = (np.asarray(tone_, dtype=np.float64) - TONE_MIDDLE) / TONE_UNIT
-        s = corrections(look(self.share * self._foretold(at, np.ones(len(self.x), dtype=bool)), grain))
-        return None if s == NONE else s
+        s = corrections(look(self.share * self._foretold(at, np.ones(len(self.x), dtype=bool)), grain, self.film))
+        return None if s == none(self.film) else s
 
 
 def model(scans: Path, film: str, scanner: str) -> Model:

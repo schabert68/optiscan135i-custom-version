@@ -68,7 +68,7 @@ class Numbers(unittest.TestCase):
         self.assertEqual(set(chain.clean({})), {"brightness", "contrast", "saturation", "cmy", "ranges", "curves", "sharpen", "grain", "microcontrast", "rotation", "patch"})
 
 
-AUTO_GIVES = [[-0.1612, 0.3645, 0.8487], [-0.0002, 0.4207, 0.8205], [0.1488, 0.4656, 0.8093]]  # learn.tone of the three pictures below
+AUTO_GIVES = [[-0.1612, 0.3832, 0.4420], [-0.0002, 0.3856, 0.5179], [0.1488, 0.3866, 0.6460]]  # learn.tone of the three pictures below
 
 
 class Auto(unittest.TestCase):
@@ -83,7 +83,7 @@ class Auto(unittest.TestCase):
             pics.append((level[..., None] * np.array([1.0, 0.8, 0.6]) * rng.uniform(0.98, 1.02, (240, 360, 3))).astype(np.float32))
         numbers = develop.measure(pics, None, False, auto=True)
         got = [learn.tone(develop.density(learn.sample(p), numbers, n), numbers, n) for n, p in enumerate(pics, 1)]
-        self.assertEqual(learn.AUTO, 1)
+        self.assertEqual(learn.AUTO, 2)
         np.testing.assert_allclose(got, AUTO_GIVES, atol=0.003)
 
 
@@ -98,20 +98,20 @@ class Learned(unittest.TestCase):
         self.assertIsNone(self.start(strips(1, {"contrast": 2.3, "brightness": 15, "cmy": [8, 0, 0]}, frames=12)))
 
     def test_strips_that_contradict_each_other_teach_nothing(self):
-        self.assertIsNone(self.start(strips(2, lambda s, f, t: {"contrast": 1.8 + (0.4 if s else -0.4), "cmy": [6, 0, 0] if s else [0, 0, 6]})))
+        self.assertIsNone(self.start(strips(2, lambda s, f, t: {"contrast": 1.3 + (0.4 if s else -0.4), "cmy": [6, 0, 0] if s else [0, 0, 6]})))
 
     def test_frames_exported_as_auto_gave_them_teach_auto(self):
         self.assertIsNone(self.start(strips(8, {})))
 
     def test_the_more_strips_the_nearer_and_never_past_it(self):
-        want, last = {"contrast": 2.2, "brightness": -16, "saturation": 0.8, "sharpen": 40}, 0.0
+        want, last = {"contrast": 1.7, "brightness": -16, "saturation": 0.8, "sharpen": 40}, 0.0
         for count in (2, 3, 5, 10, 20):
-            got = learn.vector(self.start(strips(count, want)))
-            part = float(got @ learn.vector(want) / (learn.vector(want) ** 2).sum())
+            got = learn.vector(self.start(strips(count, want)), "colour")
+            part = float(got @ learn.vector(want, "colour") / (learn.vector(want, "colour") ** 2).sum())
             self.assertGreater(part, last, count)
             self.assertLess(part, 1.0, count)
             last = part
-        self.assertLess(learn.vector(self.start(strips(2, want))) @ learn.vector(want) / (learn.vector(want) ** 2).sum(), 0.5)  # few: nearly Auto
+        self.assertLess(learn.vector(self.start(strips(2, want)), "colour") @ learn.vector(want, "colour") / (learn.vector(want, "colour") ** 2).sum(), 0.5)  # few: nearly Auto
         self.assertGreater(last, 0.8)
 
     def test_brightness_goes_by_how_the_picture_looks(self):
@@ -136,7 +136,7 @@ class Learned(unittest.TestCase):
     def test_one_kind_of_correction_does_not_lean_on_another(self):
         """A steady contrast is learned beside a colour that went another way on every strip."""
         s = self.start(strips(6, lambda s, f, t: {"contrast": 2.2, "cmy": [8, 0, 0] if s % 2 else [0, 8, 8]}))
-        self.assertGreater(s["contrast"], 2.0)
+        self.assertGreater(s["contrast"], 1.6)
         self.assertEqual(s["cmy"], [0, 0, 0])
 
     def test_a_picture_unlike_all_the_others_is_not_followed_beyond_them(self):
@@ -162,7 +162,7 @@ class Kept(unittest.TestCase):
         for contrast in (2.0, 2.4):
             learn.add(self.scans, made("s", 1, {"contrast": contrast}))
         learn.add(self.scans, made("s", 2, {}))
-        self.assertEqual([(e["frame"], e["settings"]["contrast"]) for e in learn.read(self.scans)], [("s/1", 2.4), ("s/2", 1.8)])
+        self.assertEqual([(e["frame"], e["settings"]["contrast"]) for e in learn.read(self.scans)], [("s/1", 2.4), ("s/2", 1.3)])
         self.assertEqual(learn.told(self.scans), {"frames": 2, "strips": 1})
 
     def test_numbers_only(self):
@@ -193,7 +193,7 @@ class Kept(unittest.TestCase):
                   *({**e, "strip": "old" + e["strip"], "frame": "old" + e["frame"], "version": 0} for e in strips(5, {"contrast": 1.0}))):
             learn.add(self.scans, e)
         self.assertEqual([learn.model(self.scans, *k).strips for k in (("colour", "135"), ("bw", "135"), ("colour", "135i"), ("positive", "135"))], [3, 3, 3, 0])
-        self.assertGreater(learn.model(self.scans, "colour", "135").start(TONES[1])["contrast"], 1.8)
+        self.assertGreater(learn.model(self.scans, "colour", "135").start(TONES[1])["contrast"], 1.3)
         self.assertLess(learn.model(self.scans, "bw", "135").start(TONES[1])["contrast"], 1.8)
         self.assertEqual(learn.told(self.scans)["strips"], 3)
 
@@ -288,11 +288,11 @@ class Offered(Bed):
         scan = self.open(self.folder("b"))
         before = sorted(p.name for p in scan.dir.iterdir())
         offered = scan.learned(2)
-        self.assertGreater(offered["settings"]["contrast"], 1.95)
+        self.assertGreater(offered["settings"]["contrast"], 1.6)
         self.assertLess(offered["settings"]["saturation"], 0.95)
         self.assertEqual((offered["on"], offered["frames"], offered["strips"]), (True, 18, 6))
         self.assertEqual([scan.thumb(n) for n in (1, 2, 3)], auto)
-        self.assertEqual([scan.settings(n) for n in (1, 2, 3)], [chain.clean({})] * 3)
+        self.assertEqual([scan.settings(n) for n in (1, 2, 3)], [chain.clean({"contrast": 1.3})] * 3)
         self.assertEqual(sorted(p.name for p in scan.dir.iterdir()), before)
         self.assertEqual(sorted(p.name for p in plain.dir.iterdir()), before)
         scan.put_settings(2, offered["settings"])  # what the button does
@@ -345,7 +345,7 @@ class Exported(Bed):
         self.assertEqual(learn.told(self.scans)["frames"], 0)  # corrected is not yet exported
         scan.export([1, 2], "jpeg")
         got = learn.read(self.scans)
-        self.assertEqual([(e["frame"], e["strip"], e["settings"]["contrast"]) for e in got], [("the-strip/1", "the-strip", 2.3), ("the-strip/2", "the-strip", 1.8)])
+        self.assertEqual([(e["frame"], e["strip"], e["settings"]["contrast"]) for e in got], [("the-strip/1", "the-strip", 2.3), ("the-strip/2", "the-strip", 1.3)])
         self.assertEqual(got[0]["auto"], {"exposure": scan.exposure, **scan.numbers["frames"][0]})
         again = self.open(self.folder("b", of="the-strip"))  # the same strip, scanned again
         again.put_settings(1, {"contrast": 1.6})
@@ -385,7 +385,7 @@ class Exported(Bed):
             scan.export([1, 2, 3], "jpeg")
         got = self.open(self.folder("d")).learned(1)
         self.assertEqual((got["frames"], got["strips"]), (9, 3))
-        self.assertGreater(got["settings"]["contrast"], 2.0)
+        self.assertGreater(got["settings"]["contrast"], 1.6)
         self.assertEqual({**got["settings"], "contrast": 1.8}, learn.NONE)  # and nothing else
 
 

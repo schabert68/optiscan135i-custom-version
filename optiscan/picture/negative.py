@@ -101,12 +101,16 @@ def inner(p: np.ndarray) -> np.ndarray:
     return p[m : p.shape[0] - m : step, m : p.shape[1] - m : step]
 
 
+HELD = 1000  # between the holder (about 620 in the three colours, frames.THRESHOLD) and film, in the lightest colour of a row
+
+
 def film_only(p: np.ndarray) -> np.ndarray:
-    """The picture without the rows and columns whose mean green is below frames.THRESHOLD: the holder, and the zeros
-    of the lines no pass went over when a window of a scan frame by frame lies off its frame. Those read as denser than
-    any film, and would set the densest place and the white of the frame. The whole picture when nothing is left."""
-    g = p[..., frames.GREEN]
-    rows, cols = g.mean(axis=1) >= frames.THRESHOLD, g.mean(axis=0) >= frames.THRESHOLD
+    """The picture without the rows and columns of the holder, and the zeros of the lines no pass went over when a window of a scan
+    frame by frame lies off its frame. Those read as denser than any film, and would set the densest place and the white of the
+    frame. Told by the lightest of the three colours: a white sky is the densest place of a negative, and its green (some 700 to
+    1400) lies under frames.THRESHOLD, by which whole skies were taken for the holder and left out, so that they came out as plain
+    white; its red is well above. The whole picture when nothing is left."""
+    rows, cols = p.mean(axis=1).max(axis=-1) >= HELD, p.mean(axis=0).max(axis=-1) >= HELD
     if not rows.any() or not cols.any() or (rows.all() and cols.all()):
         return p
     return p[rows][:, cols]

@@ -3,6 +3,16 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.4
+
+- **Negatives keep their skies and their shadows.** A pale sky is the densest part of a negative, and rows of it were taken for the plastic of the
+  holder and left out when the picture was measured: the sky came out plain white. A picture could also only be made lighter, never darker, and got
+  a strong contrast on top, which turned hollows to plain black. Each picture is now set by its own dark, middle and light places. Tried on an
+  owner's strip and on negatives made from landscapes whose originals were there to compare with.
+- **Colour negatives start with a contrast of 1.30** in place of 1.80. The slider in Edit still goes up to 3.
+- Earlier scans of negatives are measured anew when they are opened, and look different. Corrections made in Edit stay and are applied on top:
+  Reset frame takes them off. Slides are as before. The scans themselves are not touched.
+
 ## OptiScan 135i 1.1.3
 
 - **A pattern of your own for the file names takes any words.** A word of your own in brackets, such as {kodak}, is taken as plain text. Before, the

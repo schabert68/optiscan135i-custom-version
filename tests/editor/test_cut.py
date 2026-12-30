@@ -18,6 +18,7 @@ import numpy as np
 from app import server
 from app.scanning import scanner, simulated
 from app.scans import dust, openscan
+from optiscan.picture import chain
 from optiscan.film import frames
 from optiscan.picture import negative
 from optiscan.plustek.chip import session
@@ -293,6 +294,24 @@ class Served(unittest.TestCase):
             self.j("/api/open", {"path": str(self.folder)})
             self.ready()
             self.assertEqual(json.loads(path.read_text()), kept)
+
+    def test_the_contrast_a_frame_starts_with_goes_by_the_film(self):
+        """A colour negative starts softer; what was corrected before it did stays, what was only turned does not count as corrected."""
+        whole = chain.clean({"rotation": 90})  # as versions before 1.1.4 kept a frame that was turned
+        frames = {"1": whole, "2": {**whole, "brightness": 5.0}, "3": {**whole, "contrast": 2.4}}
+        (self.folder / "edit.json").write_text(json.dumps({"frames": frames}))
+        self.j("/api/open-folder", {"path": str(self.folder)})
+        self.ready()
+        scan = server.Handler.scan
+        self.assertEqual([scan.settings(n)["contrast"] for n in (1, 2, 3)], [1.3, 1.8, 2.4])
+        self.assertEqual(scan.settings(1)["rotation"], 90)
+        self.j("/api/frame/1/settings", {**scan.settings(1), "brightness": 3}, method="PUT")
+        self.assertNotIn("contrast", json.loads((self.folder / "edit.json").read_text())["frames"]["1"])
+        scan.set_film("bw")
+        self.assertEqual([scan.settings(n)["contrast"] for n in (1, 2, 3)], [1.8, 1.8, 2.4])
+        scan.set_film("colour")
+        self.j("/api/frame/1/settings", {**scan.settings(1), "brightness": 0, "contrast": 1.8}, method="PUT")  # chosen by hand: kept
+        self.assertEqual(scan.settings(1)["contrast"], 1.8)
 
     def test_refusals(self):
         self.assertEqual(self.j("/api/open-folder", {"path": str(self.dir / "nothing")})[0], 400)

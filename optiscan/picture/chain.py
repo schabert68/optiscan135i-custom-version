@@ -13,6 +13,7 @@ RANGE = 2.5
 PURITY = 0.2
 SATURATION = 1.0   # 1.15 until 2026-12-13: against the same frames from a Frontier the colours were too strong
 CONTRAST = 1.8
+COLOUR_CONTRAST = 1.3  # what a frame of a colour negative starts with (start_contrast)
 # grain, sharpen and microcontrast are the detail controls (optiscan/picture/detail.py), applied to the finished picture, not by render()
 LIMITS = {"brightness": (-60.0, 60.0), "contrast": (0.5, 3.0), "saturation": (0.0, 2.0),
           "grain": (-100.0, 100.0), "sharpen": (0.0, 100.0), "microcontrast": (0.0, 100.0)}
@@ -123,6 +124,14 @@ def _num(v, default=0.0) -> float:
     except (TypeError, ValueError):
         return default
     return v if v == v else default
+
+
+def start_contrast(film: str) -> float:
+    """The contrast a frame nobody has corrected is shown with. A colour negative ("colour") starts softer than the 1.8 set against
+    one conversion of Negative Lab Pro: each frame is spread from black to white before (negative.ends), and with 1.8 on top the
+    shadows of an ordinary frame ran together in black (an owner's landscapes, 2026-12-30: 6 % of a frame under 25 of 255, at 1.3
+    under 3 %). A black and white film keeps CONTRAST, and so does a slide, which counts from it (slide)."""
+    return COLOUR_CONTRAST if film == "colour" else CONTRAST
 
 
 def clean_ranges(ranges) -> dict:

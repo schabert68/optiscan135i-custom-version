@@ -384,8 +384,8 @@ class StripNumbers(unittest.TestCase):
         w, (y0, y1) = frames.WIDTH, frames.ACROSS
         data = np.full((session.pass_lines(300), w, 3), 600, "<u2")
         for a, b in frames._windows(300):
-            data[a:b, y0:y1] = 6000
-            data[a:(a + b) // 2, y0:(y0 + y1) // 2] = 40000   # one corner of each frame lets the light through
+            data[a:b, y0:y1] = (6000, 3600, 2100)
+            data[a:(a + b) // 2, y0:(y0 + y1) // 2] = (40000, 24000, 14000)   # one corner of each frame lets the light through
         (self.preview / "pass.raw").write_bytes(data.tobytes())
         for mirror in (False, True):
             s = openscan.Scan(self.preview, mirror)

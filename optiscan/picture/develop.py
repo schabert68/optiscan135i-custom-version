@@ -8,6 +8,7 @@ what was seen is what is written, only larger."""
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import sys
@@ -23,7 +24,7 @@ from .threads import in_order
 
 BLOCK = 256   # rows of the picture written at a time
 MARGIN = 48   # rows more on each side of a block: a streak of the sensor drawn from its neighbours looks across them
-DEVELOPED = 1  # of what `developed` gives: raised by hand where code() cannot read the sources and the picture changed
+DEVELOPED = 2  # of what `developed` gives: raised by hand where code() cannot read the sources and the picture changed
 _code = None
 
 
@@ -136,6 +137,64 @@ def moved(d: np.ndarray, shift: float) -> np.ndarray:
     return np.clip(np.where(d < TOE * s, d * (slope + d / (TOE * TOE * s)), d - s), 0.0, 1.0)
 
 
+# How a frame of a negative is shown (tones): its own dark, middle and light places are put where a print has them. The
+# numbers were set on negatives made from an owner's landscapes, whose originals were there to compare with.
+TONES_AT = (1.0, 50.0, 99.0)  # percentiles of a frame's density: its dark, middle and light place
+FILM_GAMMA = 0.62             # density of a colour negative for a power of ten of light on it
+PER_TEN = 0.60                # rise of the shown value for ten times the light in the scene, in the middle
+DARK, LIGHT = 0.055, 0.945    # where the dark and the light place come to lie at the most: nothing but the ends is black or white
+MIST = 0.15, 0.78            # and at the least, in a frame that holds little (mist)
+TONES_LIE = (0.0, 0.3, 0.6, 0.9), (0.28, 0.40, 0.44, 0.55)  # where the middle is shown, by where it lies between the dark and the light place
+TONE_STEPS = 2048
+
+
+def tone_places(d: np.ndarray, span: float) -> list[float]:
+    """[dark, middle, light, shown dark, shown middle, shown light] of a frame, from its plain balanced density `d`; `span`: the density of
+    green between the film's base and its densest place. A frame that holds little (mist) is not stretched to the ends."""
+    dark, middle, bright = (float(v) for v in np.percentile(negative.inner(d) @ chain.LUMA, TONES_AT))
+    most = 0.04 + 6.0 * middle if bright - dark < 0.06 else 1.0  # a blank frame stays dark: its grain is not drawn out
+    middle = min(max(middle, dark + 0.015), 0.96)
+    bright = min(max(bright, middle + 0.02), 0.985)
+    dark = max(0.0, min(dark, middle - 0.015))
+    lies = (middle - dark) / (bright - dark)  # a frame that is mostly sky stays the lighter one, a dark one the darker
+    at = min(most, float(np.interp(lies, *TONES_LIE)))
+    slope = 1.6 * PER_TEN * span / FILM_GAMMA
+    return [dark, middle, bright, min(at / 2, max(DARK, min(MIST[0], at - slope * (middle - dark)))), at,
+            min(LIGHT, max(at + 0.02 if most < 1 else MIST[1], at + slope * (bright - middle)))]
+
+
+def _rising(x: np.ndarray, y: np.ndarray, at: np.ndarray) -> np.ndarray:
+    """The curve through the points (x, y) at `at`, which rises wherever they do (Fritsch-Carlson, as chain.curve_table)."""
+    h, d = np.diff(x), np.diff(y) / np.diff(x)
+    m = np.empty(len(x))
+    w1, w2 = 2 * h[1:] + h[:-1], h[1:] + 2 * h[:-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        m[1:-1] = np.where(d[1:] * d[:-1] > 0, (w1 + w2) / (w1 / d[:-1] + w2 / d[1:]), 0.0)
+    m[0], m[-1] = min(d[0], 3 * d[0]), d[-1]
+    k = np.clip(np.searchsorted(x, at, "right") - 1, 0, len(h) - 1)
+    t = (at - x[k]) / h[k]
+    return ((1 + 2 * t) * (1 - t) ** 2 * y[k] + t * (1 - t) ** 2 * h[k] * m[k] + t * t * (3 - 2 * t) * y[k + 1] - t * t * (1 - t) * h[k] * m[k + 1])
+
+
+@functools.lru_cache(maxsize=64)
+def _tones(places: tuple, exposure: float) -> tuple[np.ndarray, np.ndarray]:
+    at = np.linspace(0.0, 1.0, TONE_STEPS + 1)
+    x = np.clip(negative.tone(negative.light(at, chain.RANGE), exposure), 0.0, 1.0)
+    v = np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
+    v = negative.curve(v, chain.COLOUR_CONTRAST, 0.5)  # what the editor's chain shows of a density, uncorrected
+    dark, middle, bright, *shown = places
+    points = [(0.0, 0.0)] + [(dark, shown[0])] * (dark > 0.01) + [(middle, shown[1]), (bright, shown[2]), (1.0, 1.0)]
+    want = _rising(*(np.array(c) for c in zip(*points)), at)
+    return at, np.interp(want, v, at)  # the density the chain shows so
+
+
+def toned(d: np.ndarray, places, exposure: float) -> np.ndarray:
+    """The plain density `d` of a frame such that the editor's chain, which knows one curve for all, shows its places where tone_places
+    puts them. Before, a frame could only be made lighter, and a range of 10 ^ chain.RANGE was taken for granted in every strip: bright
+    landscapes came out twice as light as they were, with white skies and black hollows (an owner's strips, 2026-12-30)."""
+    return np.interp(d, *_tones(tuple(float(v) for v in places), round(float(exposure), 6)))
+
+
 def auto_density(picture: np.ndarray, numbers: dict, shift: float = 0.0) -> np.ndarray:
     """Samples -> the density 0..1 of measure_auto's numbers, in green's measure, `shift` added (a frame's own)."""
     d = negative.bend(negative.density(picture, np.asarray(numbers["low"]), np.asarray(numbers["high"])), np.asarray(numbers["balance"]))
@@ -152,8 +211,8 @@ def measure_auto(pictures, strip: dict | None = None) -> dict:
     same along a film (blue to green 0.54 to 0.56 in the frames of three strips that had a black place, 0.65 to 0.73
     in frames that had none: with the clearest place of a frame alone as black such a frame came out magenta), so it
     is taken from the strip, and a frame scanned alone takes it from the preview of its strip (`strip`).
-    Brightness: the exposure puts the middle of the strip at AUTO_MIDDLE, and each frame is then moved so that its
-    own middle comes there (its "shift" of density): frames of mostly sky came out too light.
+    Brightness: each frame has its "tones" (tone_places): its dark, middle and light place and where they are shown (toned). The exposure,
+    which puts the middle of the strip at AUTO_MIDDLE, and the "shift" of a frame's middle against it say how the strip lies.
     `strip`: numbers of the whole film measured this way: its base, table and exposure are taken."""
     pics = [negative.film_only(p) for p in pictures]
 
@@ -169,13 +228,12 @@ def measure_auto(pictures, strip: dict | None = None) -> dict:
         out = {"auto": True, "low": np.asarray(low).tolist(), "high": np.asarray(high).tolist(), "balance": film_balance(low, high).tolist()}
         out["exposure"] = exposure_of([auto_density(p, out) for p in film])
     out["frames"] = []
+    span = float(np.log10(out["high"][1] / out["low"][1]))
     for p in pics:
         d = auto_density(negative.without_light(p)[0], out)  # a frame's own numbers: of its film, not of the light past its end
         shift = float(np.log10(exposure_of([d]) / out["exposure"]) / chain.RANGE)
-        x = negative.linear(as_picture(moved(d, shift)), _LOW, _HIGH, chain.RANGE, _ONE, out["exposure"], 0.0)
-        black, white = negative.ends(x)
-        out["frames"].append({"black": black, "white": white, "shift": shift,
-                              "pivot": negative.middle(negative.finish(x, black, white, chain.SATURATION, 1.0))})
+        out["frames"].append({"black": 0.0, "white": 1.0, "shift": shift, "tones": tone_places(d, span), "pivot": 0.5})
+    out["tones"] = True
     return out
 
 
@@ -226,6 +284,9 @@ def density(picture: np.ndarray, numbers: dict, frame_number: int | None = None)
     if numbers.get("positive"):
         return slide_density(picture, numbers["high"]).astype(np.float32)
     if numbers.get("auto"):
+        if numbers.get("tones") and numbers["frames"]:
+            places = numbers["frames"][frame_number - 1]["tones"] if frame_number else np.mean([f["tones"] for f in numbers["frames"]], axis=0)
+            return unpure(toned(auto_density(picture, numbers), places, numbers["exposure"])).astype(np.float32)
         shift = numbers["frames"][frame_number - 1]["shift"] if frame_number else 0.0
         return unpure(auto_density(picture, numbers, shift)).astype(np.float32)
     low, high = np.asarray(numbers["low"]), np.asarray(numbers["high"])

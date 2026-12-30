@@ -237,7 +237,7 @@ def head_of(low, high, pics: list, each=map) -> dict:
     out = {"auto": True, "low": np.asarray(low).tolist(), "high": np.asarray(high).tolist(), "balance": develop.film_balance(low, high).tolist()}
     as_read = list(each(lambda p: develop.as_picture(develop.auto_density(p, out)), pics))
     out["exposure"] = float(negative.look(as_read, develop._LOW, develop._HIGH, chain.RANGE, develop.AUTO_MIDDLE, False, None, False)[1])
-    out["frames"] = []
+    out["frames"], out["tones"] = [], True
     return out
 
 
@@ -249,6 +249,7 @@ class Superseded(Exception):
     """A newer request of the same kind came while this picture was rendered: nobody waits for it."""
 
 
+START = "start"  # in the settings of a frame in edit.json: no "contrast" there means the start of its film (Scan.settings)
 STALE = re.compile(r"(?:preview-\d+-|meta-|strip-|sharpness-\d+|noise-\d+|gains|auto-crop)")
 CROPS_KEPT = 48 << 20  # bytes of full-size crops kept in memory (Scan.detail_crop): a place looked at again costs nothing
 PRUNED = re.compile(r"^(?:preview-\d+-|meta-|strip-|sharpness-\d+|noise-\d+|table-).*?-w([0-9a-f]{8})(?=[-.])")  # the cache files of one cut
@@ -779,6 +780,8 @@ class Scan(Exports):
             meta = json.loads(meta_path.read_text())
             if meta.get("cache") != CACHE_VERSION or "numbers" not in meta or meta.get("width") != self.width:
                 return None, {}
+            if meta["numbers"].get("auto") and not meta["numbers"].get("tones"):  # measured before the frames had tones of their own (develop.toned)
+                return None, {}
             if not self.cut and not self.edits and self._found_before(meta):  # (settings stay with their frame numbers: Find again finds those anew)
                 return None, {}
             if meta.get("lines", self.pass_lines()) != self.pass_lines():  # a pass that grew since (an 8200i's next frame, Cut Reset)
@@ -1034,7 +1037,7 @@ class Scan(Exports):
 
     def strip_path(self) -> Path:
         """The strip in the cache. 3: every frame with its own shift, the way round of Edit; one kept before that is not shown again."""
-        return self.cache / f"strip-3-{self.ktag()}.jpg"
+        return self.cache / f"strip-4-{self.ktag()}.jpg"
 
     def _strip(self, data) -> bytes:
         """The whole pass, rough: every k-th line and pixel, the colours on one
@@ -1053,14 +1056,14 @@ class Scan(Exports):
             picture, film = picture[:, ::-1], film[:, ::-1]
         d = develop.density(picture, self.numbers)
         black, white, pivot = np.mean(list(self.stats.values()), axis=0)
-        rgb = colour.to_srgb(chain.render_wide(d, self.look(chain.clean(None)), self.exposure, black, white, pivot))
+        rgb = colour.to_srgb(chain.render_wide(d, self.look(self.cleaned(None)), self.exposure, black, white, pivot))
         cols = picture.shape[1]
         for n, (x0, x1, y0, y1) in enumerate(self.windows, 1):  # a frame with its own shift, black, white and pivot, as Edit shows it
             if n in self.stats:
                 r, c0, c1 = slice(-(-x0 // kl), -(-x1 // kl)), -(-y0 // kp), -(-y1 // kp)
                 c = slice(cols - c1, cols - c0) if self.flipped else slice(c0, c1)
                 own = develop.density(picture[r, c], self.numbers, n)
-                rgb[r, c] = colour.to_srgb(chain.render_wide(own, self.look(chain.clean(None)), self.exposure, *self.stats[n]))
+                rgb[r, c] = colour.to_srgb(chain.render_wide(own, self.look(self.cleaned(None)), self.exposure, *self.stats[n]))
         rgb[~film] = HOLDER
         return jpeg(rgb, 88)
 
@@ -1154,7 +1157,18 @@ class Scan(Exports):
                 self._keep_raw_top(top)
                 return jpeg(np.clip(picture / top, 0, 1) ** (1 / 2.2), 88)
             black, white, pivot = np.mean(list(self.stats.values()), axis=0)
-            rgb = colour.to_srgb(chain.render_wide(develop.density(picture, self.numbers), self.look(chain.clean(None)), self.exposure, black, white, pivot))
+            rgb = colour.to_srgb(chain.render_wide(develop.density(picture, self.numbers), self.look(self.cleaned(None)), self.exposure, black, white, pivot))
+            if self.numbers.get("tones"):  # each frame with its own tones, as Edit and the strip show it
+                kl, kp = max(1, STRIP_PIXELS * self.dpi // frames.DPI // TABLE_FINER), max(1, self.strip_pixels() // TABLE_FINER)
+                for n, (x0, x1, y0, y1) in enumerate(self.windows, 1):
+                    if n not in self.stats:
+                        continue
+                    # and what lies just past its box: where the picture ends is judged here
+                    past = min([(x1 - x0) // 20] + [max(0, a - x1) // 2 for a, *_ in self.windows if a >= x1] + [max(0, x0 - b) // 2 for _, b, *_ in self.windows if b <= x0])
+                    r, c0, c1 = slice(max(0, x0 - past) // kl, -(-(x1 + past) // kl)), max(0, y0 - (y1 - y0) // 20) // kp, -(-(y1 + (y1 - y0) // 20) // kp)
+                    c = slice(max(0, picture.shape[1] - c1), picture.shape[1] - c0) if self.flipped else slice(c0, c1)
+                    if picture[r, c].size:
+                        rgb[r, c] = colour.to_srgb(chain.render_wide(develop.density(picture[r, c], self.numbers, n), self.look(self.cleaned(None)), self.exposure, *self.stats[n]))
             rgb[~picture.any(axis=(1, 2))] = HOLDER  # a scan frame by frame has no lines between its frames: not the white of a positive
             return jpeg(rgb, 88)
 
@@ -1180,7 +1194,7 @@ class Scan(Exports):
         (densest place, base, exposure) to two significant digits, so that a cut moved a little keeps the picture and
         numbers of another kind make it again."""
         n = self.numbers
-        words = [CACHE_VERSION, self.film == "positive"] + [float(f"{float(v):.2g}") for v in [*n.get("low", []), *n.get("high", []), n.get("exposure", 0.0)]]
+        words = [CACHE_VERSION, self.film == "positive", *(["tones"] if n.get("tones") else [])] + [float(f"{float(v):.2g}") for v in [*n.get("low", []), *n.get("high", []), n.get("exposure", 0.0)]]
         return "%08x" % zlib.crc32(json.dumps(words).encode())
 
     # ---- queries ----
@@ -1304,7 +1318,7 @@ class Scan(Exports):
 
     # ---- what is learned from the exports (app/scans/learn.py) ----
     def _tone(self, n: int) -> list:
-        return learn.tone(learn.sample(self.density[n]), self.numbers, n, self.look)
+        return learn.tone(learn.sample(self.density[n]), self.numbers, n, self.look, self.film)
 
     def learned(self, n: int) -> dict:
         """What the person's exports say of frame `n`, for the button in Edit: {"on": whether the learning is switched on, "settings":
@@ -1322,7 +1336,7 @@ class Scan(Exports):
         reason for an export to fail."""
         try:
             if (self.dir.resolve().parent != scanner.SCANS.resolve() or not learn.chosen(scanner.SCANS, scanner.PREFS_FILE)
-                    or (not developed and learn.corrections(settings) == learn.NONE)):
+                    or (not developed and learn.corrections(settings) == learn.none(self.film))):
                 return
             strip = jsonfile.read(self.dir / "scan.json").get("of")
             strip = strip if isinstance(strip, str) and strip else self.dir.name
@@ -1334,7 +1348,16 @@ class Scan(Exports):
             traceback.print_exc()
 
     def settings(self, n: int) -> dict:
-        return chain.clean(self.edits.get(str(n)))
+        kept = self.edits.get(str(n))
+        if isinstance(kept, dict) and START not in kept and "contrast" in kept:
+            # saved whole before a colour negative had a start of its own: one that was only turned was not corrected
+            if learn.corrections(kept) == learn.none(""):
+                kept = {k: v for k, v in kept.items() if k != "contrast"}
+        return self.cleaned(kept)
+
+    def cleaned(self, settings: dict | None) -> dict:
+        """chain.clean, with the contrast frames of this film start with where none is said."""
+        return chain.clean({"contrast": chain.start_contrast(self.film), **(settings or {})})
 
     def frame_key(self, n: int, s: dict) -> str:
         """What frame n developed with the settings `s` (cleaned, after look()) depends on, as a short text: another
@@ -1357,10 +1380,12 @@ class Scan(Exports):
         return hashlib.sha1(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
     def put_settings(self, n: int, settings: dict) -> dict:
-        s = chain.clean(settings)
+        s = self.cleaned(settings)
         path = self.dir / "edit.json"
         with self.lock, jsonfile.changing:
-            self.edits[str(n)] = s
+            # the start is not written down: should the film be said to be another one, the frame starts with that one's
+            own = s["contrast"] != chain.start_contrast(self.film)
+            self.edits[str(n)] = {**{k: v for k, v in s.items() if own or k != "contrast"}, START: True}
             # a scan fed by hand grows while it is open: the corrections of a frame added since are the station's (joins.add_settings)
             kept = jsonfile.read(path).get("frames")
             added = {k: v for k, v in kept.items() if k.isdigit() and int(k) > len(self.windows)} if self.by_hand and isinstance(kept, dict) else {}
@@ -1387,7 +1412,7 @@ class Scan(Exports):
         """The picture burned for an output: "srgb" (previews, thumbnails), "p3" (Display P3, what a P3 canvas
         shows), "p3proof" (the sRGB burn re-expressed in P3: what the sRGB file looks like on a P3 canvas)."""
         black, white, pivot = self.stats[n]
-        wide = chain.render_wide(d, self.look(self.settings(n) if settings is None else chain.clean(settings)), self.exposure, black, white, pivot)
+        wide = chain.render_wide(d, self.look(self.settings(n) if settings is None else self.cleaned(settings)), self.exposure, black, white, pivot)
         return {"srgb": colour.to_srgb, "p3": colour.to_display_p3, "p3proof": colour.srgb_proof_in_p3}[space](wide)
 
     def grain_level(self, n: int, settings: dict) -> dict:
@@ -1434,7 +1459,7 @@ class Scan(Exports):
         No lock is held: crops, the table picture and the thumbnails do not wait for one another, and the last
         crops are kept (the same frame, settings and place: the same bytes). `kind`: latest()."""
         check = self.latest(kind)
-        s = self.look(chain.clean(settings))
+        s = self.look(self.cleaned(settings))
         W, H = self.final_size(n, s["rotation"])
         w, h = max(1, min(w, W)), max(1, min(h, H))
         x0, y0 = min(max(round(cx * W - w / 2), 0), W - w), min(max(round(cy * H - h / 2), 0), H - h)
@@ -1482,7 +1507,7 @@ class Scan(Exports):
         frame and settings), reduced with Lanczos to fit a square of `fit` pixels. `kind`: latest(); a request
         that waited for the render of an older one and is itself no longer the newest renders nothing."""
         check = self.latest(kind)
-        s = self.look(chain.clean(settings))
+        s = self.look(self.cleaned(settings))
         key = (n, json.dumps({k: v for k, v in s.items() if k not in ("patch",)}, sort_keys=True))
         grain = self.grain_level(n, s) if self.needs_grain(s) else None
         with self.detail_lock:  # one whole frame is kept (107 MB): one render at a time

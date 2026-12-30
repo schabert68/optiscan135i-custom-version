@@ -162,7 +162,7 @@ class Repaired(Bed):
     def test_a_mark_is_repaired_in_every_format(self):
         plain = {fmt: self.picture(fmt) for fmt in FORMATS}
         x, y = int(SPECK[0]), int(SPECK[1])
-        self.assertGreater(int(plain["tiff"][y, x].min()), 60000)  # the speck: white on a dark place
+        self.assertGreater(int(plain["tiff"][y, x].min()), 35000)  # the speck: bright on a dark place
         self.marks.put(1, {"marks": [MARK]})
         states = []
         fill = self.marks.fill

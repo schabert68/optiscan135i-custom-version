@@ -522,17 +522,35 @@ class AutoGrey(unittest.TestCase):
         n = develop.measure_auto([light, dark])
         self.assertLess(n["frames"][0]["shift"], n["frames"][1]["shift"])
 
-    def test_the_black_and_the_white_of_a_frame_are_measured_on_the_curve_it_is_drawn_with(self):
+    def test_a_frame_is_shown_with_its_own_dark_middle_and_light_places(self):
+        """Skies came out plain white and hollows black: a frame could only be made lighter, by a range taken for granted."""
         light, dark = self.picture([0.12, 0.8, 0.9, 1.0, 1.1]), self.picture([0.0, 0.1, 0.2, 0.3, 1.1])
         n = develop.measure_auto([light, dark])
-        f = n["frames"][0]
-        self.assertLess(f["shift"], -0.02)
-        d = develop.auto_density(develop.negative.film_only(light), n, f["shift"])
-        x = develop.negative.linear(develop.as_picture(d), develop._LOW, develop._HIGH, chain.RANGE, develop._ONE, n["exposure"], 0.0)
-        np.testing.assert_allclose((f["black"], f["white"]), develop.negative.ends(x), rtol=1e-6)
-        flat = develop.auto_density(develop.negative.film_only(light), n)
-        plain = develop.as_picture(np.clip(flat + f["shift"], 0, 1))
-        self.assertNotAlmostEqual(f["black"], develop.negative.ends(develop.negative.linear(plain, develop._LOW, develop._HIGH, chain.RANGE, develop._ONE, n["exposure"], 0.0))[0], places=6)
+        for i, p in enumerate((light, dark), 1):
+            v = develop.render(develop.density(p, n, i), n, i, {"contrast": chain.start_contrast("colour")}) @ chain.LUMA
+            d = develop.auto_density(p, n) @ chain.LUMA
+            for at, shown in zip(n["frames"][i - 1]["tones"][:3], n["frames"][i - 1]["tones"][3:]):
+                near = np.abs(d - at) < 0.01
+                if near.any() and at > 0.01:  # the base itself is black
+                    self.assertAlmostEqual(float(np.median(v[near])), shown, delta=0.05)
+            self.assertLess((v > 245 / 255).mean(), 0.21)  # the densest fifth of the strip is white, nothing else
+
+    def test_the_tones_of_a_frame_always_rise(self):
+        for places in ([0.0, 0.05, 0.1, 0.05, 0.3, 0.5], [0.2, 0.6, 0.95, 0.06, 0.45, 0.94], [0.3, 0.93, 0.985, 0.06, 0.56, 0.7], [0.0, 0.5, 0.98, 0.06, 0.4, 0.94]):
+            for exposure in (1.0, 2.0, 20.0, 999.0):
+                got = develop.toned(np.linspace(0, 1, 4001), places, exposure)
+                self.assertTrue((np.diff(got) >= 0).all() and got[0] < 0.01 and got[-1] > 0.99, (places, exposure))
+
+    def test_a_blank_frame_stays_dark(self):
+        rng = np.random.default_rng(1)
+        blank = develop.tone_places(rng.uniform(0, 0.02, (300, 400, 3)), 1.2)
+        self.assertLess(blank[4], 0.12)
+
+    def test_a_white_sky_is_not_taken_for_the_holder(self):
+        p = np.full((300, 400, 3), (12000, 6000, 3500), np.float32)
+        p[:100] = (3600, 950, 370)  # as an owner's overcast skies read on a 135i
+        p[-20:] = 620
+        self.assertEqual(develop.negative.film_only(p).shape, (280, 400, 3))
 
     def test_a_very_grainy_post_is_written_too(self):
         noise = np.random.default_rng(1).integers(0, 256, (1350, 1080, 3), dtype=np.uint8)
