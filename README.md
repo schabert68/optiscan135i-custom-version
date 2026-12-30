@@ -19,8 +19,9 @@ What this version adds, for the Plustek OpticFilm 135i on a Mac:
 the user guide are under this fork's **Releases**. They are not signed by Apple.
 
 **What has run on a real scanner:** a whole strip at 4500 dpi, and previews and 3600 dpi scans of four mounted slides, on
-one OpticFilm 135i with an Intel Mac. Scan twice, OptiScan for slides, the other resolutions and the Apple chip
-version have only been tested with a simulated scanner. Stay beside the scanner the first time, and switch it off if it
+one OpticFilm 135i with an Intel Mac. Scan twice and OptiScan for slides have run there on slide film too; how much
+OptiScan cleans the shadows has not been measured on it yet. The other resolutions and the Apple chip version have only
+been tested with a simulated scanner. Stay beside the scanner the first time, and switch it off if it
 grinds or whines. Use it at your own risk.
 
 ---
