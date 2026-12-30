@@ -3,6 +3,11 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.1
+
+- **Report a Problem and the GitHub links open the page of this version**, not NordicLab's, who did not make its changes. New official
+  versions are still looked for at NordicLab's.
+
 ## OptiScan 135i 1.1.0
 
 - **OptiScan works for slides.** With Film on Positive the tick makes one longer pass (four times the exposure, as far as the scanner goes) that

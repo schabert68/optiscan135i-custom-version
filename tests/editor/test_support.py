@@ -94,6 +94,13 @@ class LinkTests(unittest.TestCase):
             support.open_link("release")
         self.assertEqual([c.args[0] for c in op.call_args_list], [support.LINKS["releases"], "https://github.com/x/y/"])
 
+    def test_faults_of_this_version_go_to_its_own_page(self):
+        """NordicLab did not make the changes: only the look for a new official version asks at theirs."""
+        for which in ("repo", "issue", "issues"):
+            self.assertTrue(support.LINKS[which].startswith("https://github.com/schabert68/optiscan135i-custom-version"), which)
+        for url in (support.LINKS["releases"], support.LATEST):
+            self.assertIn("sasha-nordiclab/optiscan135/releases/latest", url)
+
 
 class LogAndReportTests(unittest.TestCase):
     def setUp(self):

@@ -32,12 +32,13 @@ from optiscan import BASED_ON, __version__
 from optiscan.core import runlog
 from optiscan.plustek import models
 
-REPO = "sasha-nordiclab/optiscan135"
+REPO = "sasha-nordiclab/optiscan135"  # the official program: its newest release is looked for
+OWN_REPO = "schabert68/optiscan135i-custom-version"  # this modified version: its faults are not NordicLab's to hear of
 LINKS = {  # what the page and the Mac app's Help menu may open in the browser: these and nothing else
-    "repo": f"https://github.com/{REPO}",
+    "repo": f"https://github.com/{OWN_REPO}",
     "releases": f"https://github.com/{REPO}/releases/latest",
-    "issue": f"https://github.com/{REPO}/issues/new?template=bug_report.yml",
-    "issues": f"https://github.com/{REPO}/issues",
+    "issue": f"https://github.com/{OWN_REPO}/issues/new?template=bug_report.yml",
+    "issues": f"https://github.com/{OWN_REPO}/issues",
     "support": "https://ko-fi.com/nordiclab",
 }
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
