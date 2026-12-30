@@ -10,7 +10,7 @@ import { action } from "../shared/settings.js";
 import { clampPatch, clean, CURVES, curveTable, displayed, fullText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, TILE_ROUND, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
-const canvas = $("gl");
+let canvas = $("gl");  // another one after the system took the graphics from it (revive)
 const STEPS = [2.5, 5, 10, 20];
 const DETAIL = ["sharpen", "grain", "microcontrast"];
 const ZOOMS = [0.25, 0.5, 1];  // the scale buttons: screen pixels for a pixel of the full-size frame
@@ -84,6 +84,37 @@ const sectors = () => state.scan.sectors[state.mode];
 // ---------- drawing: only when something changed ----------
 // Another window of the editor is shown: nothing is drawn, and no picture of a frame is asked for (bring).
 const hidden = () => !canvas.clientWidth;
+// The system may take the graphics away from a page (the screen slept, a Mac changed its graphics chip, memory ran short
+// during a long scan): from then on the canvas stays empty and every reading of it is black, for good (an owner after a
+// scan, 2026-12-30). The Edit window then gets a new canvas and loads the picture again. True while the graphics are gone.
+let reviving = 0;
+function revive() {
+  if (!renderer?.gl.isContextLost()) return false;
+  if (reviving || hidden()) return true;
+  const next = canvas.cloneNode(false);
+  let made = null;
+  try { made = createRenderer(next); } catch (e) { console.error(e); }
+  if (!made || made.gl.isContextLost()) {  // not to be had yet: asked again
+    reviving = setTimeout(() => { reviving = 0; if (!revive()) bring(state.frame); }, 1500);
+    return true;
+  }
+  canvas.replaceWith(next);
+  canvas = next;
+  renderer = made;
+  canvas.addEventListener("webglcontextlost", lost);
+  buildCanvasInput();
+  textures.clear();  // they went with the old canvas
+  clearTimeout(fine.timer);
+  Object.assign(fine, { frame: 0, rect: null, tex: null, wanted: "", serial: fine.serial + 1 });
+  curvesKey = "";
+  state.passing = state.scene = null;
+  resize();
+  return false;
+}
+const lost = () => setTimeout(() => { if (state.scan && !hidden() && renderer.gl.isContextLost() && !revive()) bring(state.frame); }, 200);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && renderer?.gl.isContextLost()) lost(); });
+window.addEventListener("focus", () => { if (renderer?.gl.isContextLost()) lost(); });
+
 function requestRedraw() {
   if (redrawPending) return;
   redrawPending = true;
@@ -188,7 +219,9 @@ function fineFor() {
 function draw() {
   if (!state.scan || !state.scan.ready) return;
   const entry = textures.get(state.frame);
-  if (!entry || !entry.tex || hidden()) return;
+  if (hidden()) return;
+  if (renderer.gl.isContextLost()) { lost(); return; }
+  if (!entry || !entry.tex) return;
   const t0 = performance.now();
   const dpr = canvas.width / canvas.clientWidth;
   const s = look(shown()), info = frameInfo(), scan = state.scan;
@@ -301,6 +334,7 @@ function loadFrame(n) {
   // where it is shown large). `whole`: the two large ones have come too, and the texture of all four has taken the
   // small one's place; the picture is then the same as when the four were waited for.
   entry.promise = Promise.all([2, 3].map(level)).then((small) => {
+    if (textures.get(n) !== entry && textures.has(n)) return textures.get(n).promise;  // the canvas is a new one since (revive)
     entry.tex = renderer.makeTexture(small);
     entry.whole = Promise.all([0, 1].map(level)).then((large) => {
       if (textures.get(n) !== entry) return;  // dropped meanwhile, and its small texture freed there
@@ -352,6 +386,7 @@ function baseNote() {
 // The picture of frame n onto the canvas: when the frame is chosen, and when the Edit window is shown again.
 async function bring(n) {
   if (hidden()) { $("message").textContent = ""; return; }
+  if (revive()) { $("message").textContent = "Loading frame…"; return; }
   if (!$("base-note").hidden) sessionStorage.setItem(BASE_TOLD, baseKey());
   $("message").textContent = "";
   const late = textures.get(n)?.tex ? 0 : setTimeout(() => { if (state.frame === n) $("message").textContent = "Loading frame…"; }, 300);  // said only when it takes long
@@ -958,7 +993,8 @@ async function start() {
   buildControls();
   buildNavigator();
   renderer = createRenderer(canvas);
-  detailView = createDetail({ state, cur, geom: () => geom, canvas, frameInfo, moved, before: setBefore });
+  canvas.addEventListener("webglcontextlost", lost);
+  detailView = createDetail({ state, cur, geom: () => geom, get canvas() { return canvas; }, frameInfo, moved, before: setBefore });
   resize();
   await openScan();
 }

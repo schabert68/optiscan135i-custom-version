@@ -9,6 +9,9 @@ Settings › General › About and in `optiscan --version`.
   scanned, one put in or split has a row of its own. Each picture is still scanned whole, so its box can be made larger again without a new
   scan. Before, the scan went by the frames the preview had found.
 
+- **Edit no longer stays empty after a long scan.** When the Mac took the graphics away from the window (the screen slept, another graphics
+  chip), the picture was gone till the program was started again. The window now takes them anew and loads the picture.
+
 ## OptiScan 135i 1.0.1
 
 - **Mark dust and Scan twice are for single images only.** Their two boxes under "Whole strip, high resolution" are gone: that scan is one plain

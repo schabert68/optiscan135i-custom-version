@@ -784,8 +784,33 @@ console.log(JSON.stringify(out));
         for the frame chosen meanwhile."""
         js = SCRIPTS["main.js"]
         self.assertIn("const hidden = () => !canvas.clientWidth;", js)
-        self.assertIn("if (!entry || !entry.tex || hidden()) return;", js)
+        self.assertIn("  if (hidden()) return;\n  if (renderer.gl.isContextLost()) { lost(); return; }\n  if (!entry || !entry.tex) return;", js)
         self.assertIn("if (state.scan?.ready && !textures.get(state.frame)?.tex) bring(state.frame)", js)
+
+    def test_edit_comes_back_when_the_graphics_were_taken_away(self):
+        """The system may take the graphics from the page (the screen slept during a scan): the Edit window stayed empty
+        till the program was started again. It takes a new canvas, forgets the textures of the old one and loads the
+        frame anew; refused at first, it asks again."""
+        js = SCRIPTS["main.js"]
+        body = js[js.index("let reviving = 0;"):js.index("const lost = ")]
+        code = """
+const log = []; let refuse = 1, timers = [];
+const setTimeout = (f) => { timers.push(f); return timers.length; }, clearTimeout = () => {};
+const surface = (name) => ({ name, cloneNode: () => surface(name + "+"), replaceWith(n) { log.push(`${this.name} gives way to ${n.name}`); }, addEventListener(e) { log.push(`${this.name} hears ${e}`); } });
+let canvas = surface("a"), renderer = { gl: { isContextLost: () => true } }, curvesKey = "x";
+const state = { frame: 3, passing: 1, scene: "s" }, textures = new Map([[3, {}]]), fine = { tex: 1, serial: 4 };
+const hidden = () => false, lost = () => {}, resize = () => log.push("resize"), buildCanvasInput = () => log.push("input"), bring = (n) => log.push(`bring ${n}`);
+const createRenderer = () => { if (refuse-- > 0) throw new Error("no graphics"); return { gl: { isContextLost: () => false } }; };
+console.error = () => {};
+""" + body + """
+log.push(revive(), revive(), timers.length); timers[0]();
+log.push(textures.size, fine.tex, fine.serial, curvesKey, state.scene, revive());
+console.log(JSON.stringify(log));
+"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.stderr, "")
+        self.assertEqual(json.loads(done.stdout), [
+            True, True, 1, "a gives way to a+", "a+ hears webglcontextlost", "input", "resize", "bring 3", 0, None, 5, "", None, False])
 
     def test_a_view_moved_is_not_a_correction(self):
         """Moving and zooming keep the step back (Undo reset) and do not have the small pictures made again."""
