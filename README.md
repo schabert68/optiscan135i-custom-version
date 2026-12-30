@@ -1,3 +1,30 @@
+> **This is OptiScan 135i, a modified version, not the official program.** It is made from NordicLab's
+> [OptiScan 135](https://github.com/sasha-nordiclab/optiscan135) 0.3.6 (MIT licence), whose README follows below.
+> NordicLab did not make these changes: please report faults of this version here, and not there.
+> For the official program, its releases and its Homebrew cask, go to the original project.
+
+# OptiScan 135i
+
+What this version adds, for the Plustek OpticFilm 135i on a Mac:
+
+- **Whole strip at 3600 to 7200 dpi**, and a size of your own on export (dpi, long side or print size)
+- **Mark dust and Scan twice** for each picture
+- **Slides:** pictures with dark parts are found whole, very dark slides keep their place, the gaps between slides are
+  crossed and not scanned, and OptiScan makes a longer pass for the shadows
+- **A crop set on the preview** is used for the scan
+- **Edit and Export:** saved looks, straighten, crop to a shape, photo details, file names, contact sheet
+- **The strip lies across the top** in Scan and Cut
+
+[CHANGELOG.md](CHANGELOG.md) has every version. The installers (`x86_64` for Intel Macs, `arm64` for Apple chips) and
+the user guide are under this fork's **Releases**. They are not signed by Apple.
+
+**What has run on a real scanner:** a whole strip at 4500 dpi, and previews and 3600 dpi scans of four mounted slides, on
+one OpticFilm 135i with an Intel Mac. Scan twice, OptiScan for slides, the other resolutions and the Apple chip
+version have only been tested with a simulated scanner. Stay beside the scanner the first time, and switch it off if it
+grinds or whines. Use it at your own risk.
+
+---
+
 # NordicLab OptiScan 135
 
 An open-source driver and scanning program for the **Plustek OpticFilm 135** film scanner on macOS.
