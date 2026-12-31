@@ -23,6 +23,7 @@ from app.scanning.joins import (
     infrared_ways,
     join_frames,
     join_infrared,
+    join_notes,
     join_passes,
     join_preview,
     made_at,
@@ -249,7 +250,7 @@ class FramesView:
             # red runs full first): only those are shown, brought to the light of the frame's first pass, the
             # others dark. They are full in it and made red stripes of the picture (the author, 2026-12-12).
             f, s._only = self.chosen[p["frame"] - 1], None
-            if p["pass_of_frame"] > 0 and f.get("shadows"):  # a slide: all colours, where they are not over the ceiling
+            if p["pass_of_frame"] > 0 and f.get("shadows") and p["exposure"] > f["sweep"][0]:  # a slide: all colours, where they are not over the ceiling
                 s._only = ([True] * 3, f["sweep"][0] / p["exposure"], SHADOWS_SHOWN)
             elif p["pass_of_frame"] > 0 and len(f.get("limits") or ()) == 3:
                 s._only = ([p["exposure"] <= 1.001 * limit for limit in f["limits"]], f["sweep"][0] / p["exposure"])
@@ -434,6 +435,7 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     lines = [(out / f"part-{n}.raw").stat().st_size // (width * 6) for n in range(1, len(chosen) + 1)]
     said = [{"number": f["number"], "exposure": f["exposure"], "passes": f["sweep"], **j,
              **({"fill": fills[n]} if n in fills else {})} for n, (f, j) in enumerate(zip(chosen, joined), 1)]
+    job.notes.extend(join_notes([(f["number"], j) for f, j in zip(chosen, joined)]))
     about = {"dpi": job.out_dpi, "exposure": max(f["exposure"] for f in chosen), "mirror": job.mirror,
              **({"sensor_speed": 1, "averaged": not job.ultra} if job.speed == 1 else {}), **({"halved": True} if job.half else {}),
              # which scanner made it, and at what level (a 135's scan names neither: it is what a scan is without them)

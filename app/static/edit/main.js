@@ -54,7 +54,7 @@ function showBw() {
 }
 function chooseNext(to) {
   nextFilm = to;
-  setPref("film", to);
+  Promise.resolve(setPref("film", to)).then(() => window.dispatchEvent(new Event("optiscan:film-kept")));  // the server has it: the frames are looked for as this film's
   showBw();
 }
 // `next`: chosen in the Scan window, for the film in the scanner. The server says whether the open scan is of that film
@@ -71,6 +71,7 @@ function setFilm(to, next = false) {
     })
     .catch(() => { $("message").textContent = "The server did not take the kind of film"; });
 }
+window.optiscanFilm = (to) => setFilm(to, true);  // scanner.js: the film the preview looks like, taken by a button
 function filmTaken(to) {
   const was = startContrast(film), now = startContrast(to), scan = state.scan;
   if (was !== now) for (const [n, s] of Object.entries(state.settings)) {  // a frame nobody has corrected starts as this film does

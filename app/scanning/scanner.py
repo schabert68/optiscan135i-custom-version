@@ -51,7 +51,7 @@ from app.scanning.joins import (
 from app.scanning.livepicture import FINE, FINE_WIDTH, STRIP_WIDTH, LivePicture, film_columns, fine_step, strip_step
 from app.system import desktop, jsonfile
 from optiscan.core import atomic
-from optiscan.film import framefind, frames, meter
+from optiscan.film import filmkind, framefind, frames, meter
 from optiscan.picture import defects, fill, infrared, negative, twice as picture_twice  # numpy, like the rest of the station
 from optiscan.plustek import models
 from optiscan.plustek.chip import moves, session
@@ -509,9 +509,9 @@ class Station(LivePicture):
             if holder is False:
                 return {"error": "Frames are measured on a preview: press Preview first."}
             if kept and (self.scans / kept[1]["name"] / "pass.raw").exists():
-                if kept[0][2] == holder_choice(self.scans):
+                if (kept[0][2], kept[0][5]) == (holder_choice(self.scans), film_choice(self.scans) == "positive"):
                     return {**kept[1], "kept": True}
-                found = self.plan(self.scans / kept[1]["name"])  # the holder was named anew in the settings
+                found = self.plan(self.scans / kept[1]["name"])  # the holder was named anew in the settings, or the film
                 if "frames" in found:
                     return {**found, "kept": True}
             if raw.exists() and not loaded_here:
@@ -529,14 +529,15 @@ class Station(LivePicture):
             return {"error": "Frames are measured on a preview: press Preview first."}
         holder, model = holder_choice(self.scans), model_of(folder)
         longest = self._longest(model)
-        crops = self._crops_of(folder)
-        key = (str(folder), raw.stat().st_mtime_ns, holder, longest, crops)
+        crops, slides = self._crops_of(folder), film_choice(self.scans) == "positive"
+        key = (str(folder), raw.stat().st_mtime_ns, holder, longest, crops, slides)
         with self._lock:
             if self._plan and self._plan[0] == key:
                 return self._plan[1]
         level = table_level(folder)  # a 135i's preview: its own shading level (meter.channel_limits)
         data = np.fromfile(raw, dtype="<u2")
-        result = meter.measure(frames.words(memoryview(data).cast("B")), white_line=folder / meter.WHITE_LINE, holder=holder, level=level, model=model)
+        result = meter.measure(frames.words(memoryview(data).cast("B")), white_line=folder / meter.WHITE_LINE, holder=holder, level=level, model=model,
+                               negative=not slides)  # looked for as the picture on the screen has them (openscan.found_windows)
         found = result.get("found") or {}
         marks = found.get("frames") or []
         rows = [(n, f, None, n <= len(marks) and bool(marks[n - 1].get("empty"))) for n, f in enumerate(result["frames"], 1)]
@@ -557,6 +558,8 @@ class Station(LivePicture):
         out = {"name": folder.name, "holder": {
             "label": framefind.describe(found, len(rows)), "holder": found.get("holder"), "chosen": holder,
             "fallback": bool(found.get("fallback")), "holes": found.get("holes"), "notes": found.get("notes", [])},
+            # what the film looks like (FILMS), for the page to say when another was chosen; None when it cannot be told
+            "looks": filmkind.of(data, [(*f["lines"], *f["pixels"]) for _, f, _, empty in rows if not empty], frames.WIDTH),
             "longest_exposure": min(FRAME_MOST, longest), "not_measured": result.get("not_measured") or [], "frames": [
             {"number": n, "first_line": f["pass"]["first_line"], "lines": f["pass"]["lines"],
              "window": [f["lines"][0] * PLAN_SCALE, f["lines"][1] * PLAN_SCALE, *f["pixels"]],
@@ -645,7 +648,7 @@ class Station(LivePicture):
     def scan_frames(self, options: dict) -> bool:
         """The scan frame by frame: `options` has "name" (the preview among the scans), "frames" (one entry per
         frame of its plan: {"exposure": a number from 1 to the plan's "longest_exposure", or 0 to leave the frame out, "colours":
-        true for a pass of their own for green and blue, "twice": true for the longest of its passes once more, joined
+        true for a pass of their own for green and blue, "twice": true for the longest of its passes once more (of a slide the first), joined
         with the others (less noise in the shadows), "infrared": false for no infrared pass of this frame, so that no dust is
         marked in it; not said, the frame has one where the scan has}; "exposures", a list of numbers, is the same without
         "colours") and "mirror". With "preview" true every pass is a quick one at 300 dpi (framescan.preview_weave):
@@ -682,7 +685,8 @@ class Station(LivePicture):
                         longer = [shadows] if shadows else []
                     sweep = [e, *longer]
                     if w.get("twice") and options.get("preview") is not True:
-                        sweep.append(sweep[-1])
+                        # a slide: its first pass, which serves the whole picture; the longer one is good in the shadows alone
+                        sweep = [e, e, *longer] if slides else [*sweep, sweep[-1]]
                     chosen.append({**f, "exposure": e, "sweep": sweep, **({"shadows": True} if shadows else {}), **({"infrared": False} if w.get("infrared") is False else {})})
             if not chosen:
                 raise ValueError("No frame chosen.")
@@ -2321,6 +2325,7 @@ class Station(LivePicture):
                 self._strip_from(out / "pass.raw", job.whole, job.width, job.k, job.kf, job.passes)
             atomic.write(out / "scan.json", json.dumps({**made["about"], "film": film_choice(self.scans), **({"notes": job.notes} if job.notes else {}),
                                                           **({"took": {base.name: max(stamps[base])}} if base else {}), "frames": made["frames"]}, indent=1))
+            self._log_join(out, made["frames"])
             numbers = [f["number"] for f in made["frames"]]
             with self._lock:  # from here on the folder is whole, and the next frames may be laid over it
                 if name and (laid_over or not job.preview):
@@ -2345,6 +2350,16 @@ class Station(LivePicture):
             self._fail("develop", f"Frames not put together: {type(e).__name__}: {e}. What was read is kept in {out.name}.{room(e)}")
             return False
         return True
+
+    def _log_join(self, out: Path, made: list) -> None:
+        """What the join said of each frame beside the logs of the steps, for the models that have such (support.STEP_LOGS): a
+        report of a picture that came out wrong has it then. A log that cannot be written stops nothing."""
+        try:
+            for folder in self.scans.glob("*-logs"):
+                if (at := folder / out.name).is_dir() or (at := max((d for d in folder.iterdir() if d.is_dir()), default=None)):
+                    atomic.write(at / f"join-{out.name}.json", json.dumps({"scan": out.name, "frames": made}, indent=1))
+        except OSError as e:
+            self._logged(f"What the join said was not logged: {e}")
 
     def _previews_of(self, job: FramesJob) -> list:
         """The previews whose corrections go to the frames that are new to the scan of `job`, the one asked first in front."""

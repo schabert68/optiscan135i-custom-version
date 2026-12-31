@@ -221,6 +221,22 @@ def join_passes(out: Path, passes: list, count: int, dpi: int = frames.DPI, widt
         bt.SKIP_LINES, bt.BLOCK, bt.BLOCK_REACH = made_for
 
 
+def join_notes(said: list) -> list:
+    """What the person is told of the joins, [(number of the frame, what join_passes said of it)]: the passes that were made
+    and gave the picture nothing. Until 1.3.2 this was in scan.json alone."""
+    notes = []
+    for number, j in said:
+        why = next((p["why"] for p in j.get("longer") or [] if p.get("why")), None)
+        if j.get("dropped"):
+            n = len(j["dropped"])
+            notes.append(f"Frame {number}: {'one pass' if n == 1 else f'{n} passes'} did not fit the first and {'was' if n == 1 else 'were'} left out ({j['dropped'][0]}).")
+        elif why == "light":
+            notes.append(f"Frame {number}: OptiScan had nothing to clean, this slide has no deep shadows.")
+        elif why == "spill":
+            notes.append(f"Frame {number}: OptiScan changed nothing, the bright parts of the slide spilt into its long pass. Scan twice helps such a slide.")
+    return notes
+
+
 def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: dict, shadows: set = frozenset()) -> list:
     said = []
     for frame in range(1, count + 1):
@@ -244,6 +260,8 @@ def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: d
         said.append({"joined": 1 + sum(1 for p in entry["passes"] if p["used"]),
                      "placed": [p.get("placed", "blocks") if p["used"] else "dropped" for p in entry["passes"]],
                      **({"shadows": True} if frame in shadows else {}),
+                     **({"longer": longer} if (longer := [p["shadows"] for p in entry["passes"] if p.get("shadows")]) else {}),
+                     **({"dropped": [d["reason"] for d in entry["dropped"]]} if entry["dropped"] else {}),
                      "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}})
         for r in mine:
             atomic.remove(r["path"])

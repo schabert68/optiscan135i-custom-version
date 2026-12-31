@@ -307,7 +307,7 @@ const longerOf = (f, e) => {
 };
 const passesOf = (f, w, e) => {
   const all = [e, ...(w.colours ? longerOf(f, e) : [])];
-  return w.twice ? [...all, all.at(-1)] : all;
+  return !w.twice ? all : slides() ? [e, ...all] : [...all, all.at(-1)];  // of a slide the first pass: it serves the whole picture
 };
 // One orange button, the next thing to do: Connect till the scanner is ready with a holder in, then Preview till the
 // frames are found, then Scan. A holder of a 135i left deep inside comes out by an inch a press: then it is Eject
@@ -424,6 +424,7 @@ async function loadPlan(same = false) {
   try { got = (await get("/api/scanner/plan")).data; } catch (e) { got = null; }
   if (same && plan && JSON.stringify(got) === JSON.stringify(plan)) return;
   plan = got;
+  filmLooks();
   if (!plan || plan.error || !plan.frames?.length) { plan = null; emptyTable(); return; }
   const list = $("sc-frame-list"), by135 = plan.not_measured?.length ? ". Worked out with a 135's numbers: the sensor of this model was not measured" : "";
   list.replaceChildren();
@@ -439,7 +440,7 @@ async function loadPlan(same = false) {
       + `<input type="number" class="exp" min="1" max="${most()}" step="0.1" value="${f.advised}" title="Exposure of frame ${f.number}, 1 to ${most()}, tenths allowed. The preview advises ${f.advised}: the longest its film takes in all three colours (red ${f.limits[0]}, green ${f.limits[1]}, blue ${f.limits[2]})${by135}">`
       + `<label class="os" title="OptiScan: after the pass at this exposure, ${more.length ? `pass the frame again at ${more.join(" and ")} for green and blue` : "nothing more: no colour of this frame takes a longer pass"}, and join the passes"><input type="checkbox" class="colours"${more.length ? "" : ' disabled data-none="1"'}></label>`
       + `<label class="os"><input type="checkbox" class="dust" checked></label>`
-      + `<label class="os" title="Scan frame ${f.number} twice: its longest pass is made once more and the two are joined, for cleaner shadows. Takes that much longer"><input type="checkbox" class="twice"></label>`
+      + `<label class="os" title="Scan frame ${f.number} twice: ${slides() ? "its first pass" : "its longest pass"} is made once more and the two are joined, for less noise. Takes that much longer"><input type="checkbox" class="twice"></label>`
       + `<span class="time"></span>`
       + `<button class="one" title="Scan frame ${f.number} alone, now, with the choices of this row: added to the last scan of frames of this film, the frames scanned before stay">&#9654;</button>`;
     for (const input of row.querySelectorAll("input")) input.oninput = () => { framesNote(); keepPicks(); };
@@ -477,6 +478,20 @@ for (const name of ["optiscan:cut", "optiscan:opened"]) window.addEventListener(
 // hand in Cut: those stay as they are.
 const holderPick = $("sc-holder");
 holderPick.value = ["strip", "panorama", "slides"].includes(pref("holder")) ? pref("holder") : "auto";
+// The preview shows another film than the one chosen (app/scanning/scanner.py, plan "looks"): said, with a button that takes it.
+// A slide scanned as a negative is cut short and joined wrong, and nothing told the person so.
+const LOOKS = { colour: ["a colour negative", "Colour"], bw: ["black and white film", "B&W"], positive: ["slide film", "Positive"] };
+let keptFilm = "";  // the preview for which the person said Keep
+function filmLooks() {
+  const chosen = pref("film", "colour"), looks = plan?.looks, box = $("sc-film-looks");
+  box.hidden = !LOOKS[looks] || looks === chosen || !LOOKS[chosen] || keptFilm === `${plan.name}|${chosen}`;
+  if (box.hidden) return;
+  put(box.querySelector("span"), `This looks like ${LOOKS[looks][0]}, but Film is set to ${LOOKS[chosen][1]}.`);
+  put($("sc-film-take"), `Set to ${LOOKS[looks][1]}`);
+}
+$("sc-film-take").onclick = () => { if (plan?.looks && !snap?.busy) window.optiscanFilm?.(plan.looks); };
+$("sc-film-keep").onclick = () => { keptFilm = `${plan?.name}|${pref("film", "colour")}`; filmLooks(); };
+window.addEventListener("optiscan:film-kept", () => { filmLooks(); if (plan && !snap?.busy) loadPlan(true); });
 holderPick.onchange = async () => {
   await setPref("holder", holderPick.value);
   if (!snap?.busy) loadPlan();

@@ -259,6 +259,14 @@ def show_file(path: Path) -> None:
         _start(str(Path(path).parent))
 
 
+def open_file(path: Path) -> None:
+    """Open a file in the program the system has for its kind."""
+    if MAC:
+        subprocess.run(["open", str(path)], check=False)
+    else:
+        _start(str(path))
+
+
 def open_text(path: Path) -> None:
     """Open a text file in the system's text editor."""
     if MAC:

@@ -307,8 +307,12 @@ class Handler(BaseHTTPRequestHandler):
                           "default": folder_text(DEFAULT_SCANS) if DEFAULT_SCANS else None, "kept": SETTINGS_FILE is not None})
 
     def link(self, query: dict):
-        """One of the project's own pages in the person's browser."""
-        return self.json({"ok": True}) if support.open_link(str(self.body().get("which"))) else self.json({"error": "no such link"}, 400)
+        """One of the project's own pages in the person's browser, or the user guide ("guide"), which is inside the application; from
+        the source, where it is not, the page of the releases."""
+        which = str(self.body().get("which"))
+        if which == "guide":
+            return self.json({"ok": support.open_guide(STATIC) or support.open_link("releases")})
+        return self.json({"ok": True}) if support.open_link(which) else self.json({"error": "no such link"}, 400)
 
     def report_contents(self, query: dict):
         """What the zip of `report` would hold now, for the page to show before it is made (?actions=1: with the journal)."""

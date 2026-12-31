@@ -330,6 +330,39 @@ class WithInfrared(Rounds):
         self.assertEqual([p["exposure"] for p in passes if p["frame"] == 2 and not p.get("crossing")], [1])
         self.assertEqual([f["passes"] for f in about["frames"]], [[1, 4], [1]])
         self.assertEqual([f.get("shadows") for f in about["frames"]], [True, None])
+        # the simulated scanner gives the same light at any exposure: the longer pass does not fit, and that is said
+        self.assertIn("Frame 4: one pass did not fit the first and was left out", s["message"])
+
+    def test_scan_twice_of_a_slide_is_its_first_pass_once_more(self):
+        """The longer pass of a slide is good in the shadows alone: made twice instead, an owner's frame came out as noisy as
+        after one pass (2026-12-31). A negative has its longest pass twice as before."""
+        io, station = self.connected()
+        self.prefs(film="positive", infrared=False)
+        self.previewed(station)
+        s, about, passes = self.one_by_one(station, f4={"colours": True, "twice": True}, f5={"twice": True})
+        self.assertEqual([f["passes"] for f in about["frames"]], [[1, 1, 4], [1, 1]])
+
+    def test_what_the_join_said_is_beside_the_logs(self):
+        """A report holds the logs and not the scan: a long pass that changed nothing could not be told from one (2026-12-31)."""
+        io, station = self.connected()
+        for name in ("20260101-000000", "20260101-000001"):
+            (station.scans / "135i-logs" / name).mkdir(parents=True)
+        station._log_join(station.scans / "20260101-000002", [{"number": 4, "longer": [{"why": "spill"}]}])
+        at = station.scans / "135i-logs"
+        newest = max(d.name for d in at.iterdir())
+        self.assertEqual(json.loads((at / newest / "join-20260101-000002.json").read_text())["frames"][0]["number"], 4)
+
+    def test_the_frames_of_a_slide_are_looked_for_as_a_slides(self):
+        """As the picture on the screen has them: looked for as a negative's, a dark end of a slide was left out of the scan."""
+        io, station = self.connected()
+        self.previewed(station)
+        name = Path(station.snapshot()["last_scan"]).name
+        with mock.patch.object(scanner.meter, "measure", wraps=scanner.meter.measure) as measured:
+            for film, negative in (("colour", True), ("positive", False), ("bw", True)):
+                self.prefs(film=film)
+                station._plan = None
+                self.assertIn("looks", station.plan(station.scans / name))
+                self.assertEqual(measured.call_args.kwargs["negative"], negative, film)
 
     def test_switched_on_after_the_preview(self):
         """The run of the preview took no white lines of that light: the frames are scanned without it, and it is said why

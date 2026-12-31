@@ -22,7 +22,8 @@ _running: list = []  # the folders of the scans whose frames are being exported 
 _at_work: list = []  # those scans themselves (at_work)
 # OptiSave: a TIFF no larger than the detail of its frame needs. The frame's own sharpness (optiscan/picture/sharpness.py)
 # says up to which pitch the scanner gave detail; the file keeps that with a margin and no less than a share of the size.
-OPTISAVE_MARGIN = 1.15  # pixels per inch written for each one the sharper axis of the frame holds
+# 1.15 until 1.3.2: an owner's slide measured at 1068 dpi was written at 1228 and held fine grass up to some 1575 (2026-12-31)
+OPTISAVE_MARGIN = 1.5  # pixels per inch written for each one the sharper axis of the frame holds
 OPTISAVE_LEAST = 0.25  # never smaller than this share of the full size
 OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves little and resamples the picture
 # A size the person chose for a TIFF or a JPEG ("resize"), with the numbers "resize_to" may have: "dpi" of the film, "pixels"

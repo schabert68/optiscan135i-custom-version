@@ -254,14 +254,14 @@ const link = (which) => fetch("/api/link", { method: "POST", body: JSON.stringif
 let update = null;
 function drawUpdate() {
   const u = update, line = $("set-version"), bar = $("update-note");
-  const mine = u ? `Version ${u.version}, made from OptiScan 135 ${u.current}` : "";
+  const mine = u ? `Version ${u.version}, made from OptiScan 135 ${u.based_on}` : "";
   bar.hidden = !(u && u.newer);
-  if (u && u.newer) bar.textContent = `OptiScan 135 ${u.latest} is out`;
+  if (u && u.newer) bar.textContent = `OptiScan 135i ${u.latest} is out`;
   if (!u) line.textContent = "";
-  else if (u.newer) line.textContent = `${mine}. NordicLab has OptiScan 135 ${u.latest} out: it is another program, without what was added here.`;
+  else if (u.newer) line.textContent = `${mine}. OptiScan 135i ${u.latest} is out: click its name at the top right of the window to get it.`;
   else if (/^no release/.test(u.error)) line.textContent = `${mine}. No release is published yet.`;
   else if (u.error) line.textContent = `${mine}. GitHub did not answer.`;
-  else line.textContent = `${mine}, the newest official one.`;
+  else line.textContent = `${mine}. This is the newest one.`;
   line.title = u?.error ? `What came back: ${u.error}` : "The version of this program and, once looked for, the newest one on GitHub";
 }
 async function checkUpdate(force) {
@@ -272,6 +272,7 @@ $("update-note").onclick = (e) => { e.preventDefault(); link("release"); };
 $("set-update-check").onclick = () => { $("set-version").textContent = "Asking GitHub…"; checkUpdate(true); };
 $("set-updates").onchange = () => setPref("updates", $("set-updates").checked);
 $("set-support").onclick = (e) => { e.preventDefault(); link("support"); };
+$("set-guide").onclick = () => link("guide");
 $("set-repo").onclick = (e) => { e.preventDefault(); link("repo"); };
 // The person sees what the zip will hold and agrees to it before it is written (GET /api/report, support.contents).
 const report = $("report-ask");
@@ -308,7 +309,7 @@ window.optiscanMenu = (what) => {
   else if (what === "scans-show") fetch("/api/reveal", { method: "POST", body: "{}" });
   else if (what === "update-check") { if (!dialog.open) openSettings(); showPage("general"); $("set-update-check").click(); $("set-version").scrollIntoView(); }
   else if (what === "report") reportProblem();
-  else if (what === "support" || what === "repo") link(what);
+  else if (what === "support" || what === "repo" || what === "guide") link(what);
 };
 
 export function openSettings() {

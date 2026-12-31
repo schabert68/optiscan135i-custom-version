@@ -503,6 +503,30 @@ def agreeing(short: np.ndarray, other: np.ndarray, wt: np.ndarray, r: int = AGRE
     return out
 
 
+FEW_SHADOWS = 0.01  # of the picture: with less in reach of the longer pass there is nothing for it to clean
+SERVED = 0.2        # of what is in reach: with less taken from it the longer pass did not show the same light
+
+
+def served(short: np.ndarray, wts: np.ndarray, fits: list) -> dict:
+    """What the pass for the shadows gave a slide: "reach", the share of the picture dark enough for it, "used", the share of
+    that taken from it, and "why" when that is next to nothing: "light" (the slide has no such shadows) or "spill" (it did not
+    show there what the first pass shows: light ran over from the bright parts)."""
+    reach, used = [], []
+    for c in range(3):
+        s, w = short[::4, ::4, c].astype(np.float32), wts[::4, ::4, c]
+        low, high = np.percentile(s, [1, 90])
+        film = s > low + 0.02 * (high - low)  # not the holder round it
+        a, b, _, clip = fits[c]
+        dark = film & (a * s + b < W_ONE * clip)
+        reach.append(float(dark.sum() / max(1, film.sum())))
+        used.append(float((w[dark] > 0).mean()) if dark.any() else 0.0)
+    best = max(range(3), key=lambda c: reach[c] * used[c])
+    out = {"reach": round(max(reach), 3), "used": round(used[best], 3)}
+    if max(reach) < FEW_SHADOWS:
+        return {**out, "why": "light"}
+    return {**out, "why": "spill"} if used[best] < SERVED else out
+
+
 def shadow_weight(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, fit: tuple) -> np.ndarray:
     """(n, w) in 0..1 for one channel of a pass made for the shadows: 1 below W_ONE, 0 above W_ZERO of its ceiling,
     and 0 where it does not show the same light as the first pass."""
@@ -716,8 +740,10 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
             entry["dropped"].append({"pass": r["number"], "reason": str(e)})
             entry["passes"].append(info)
             continue
-        j.add(otherr, valid, fits, r["exposure"], shadows)
-        del otherr
+        wts = j.add(otherr, valid, fits, r["exposure"], shadows)
+        if longer:
+            info["shadows"] = served(ref, wts, fits)
+        del otherr, wts
         info.update(used=True, lines_without_data=int((~valid.any(axis=1)).sum()),
                     fit={NAMES[c]: {"a": fits[c][0], "b": fits[c][1], "spread": fits[c][2], "clip": fits[c][3]} for c in range(3)})
         if fine is not None:

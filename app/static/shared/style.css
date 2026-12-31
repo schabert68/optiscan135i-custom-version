@@ -497,6 +497,7 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #sc-replace { color: #e0b070; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sc-frames-note:has(+ #sc-replace:not([hidden])) { display: none; }  /* the warning takes its place: Scan under it does not move */
 #sc-replace[hidden] { display: none; }
+#sc-film-looks span { color: #e0b070; }  /* the film looks like another than the one chosen */
 .frame-row.scanned .pick::after { content: "\2022"; color: #e0b070; margin-left: 1px; }
 #project-ask, #closing-ask, #report-ask, #room-ask { width: 420px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 #project-ask::backdrop, #closing-ask::backdrop, #report-ask::backdrop, #room-ask::backdrop { background: rgba(0, 0, 0, .45); }

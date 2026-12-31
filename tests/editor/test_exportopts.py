@@ -152,21 +152,21 @@ class Served(Bed):
         def sharp(across, along, status="cutoff"):
             return {"nominal_dpi": 3600, "across": {"status": status, "detail_dpi": across}, "along": {"status": status, "detail_dpi": along}}
 
-        with mock.patch.object(self.scan, "sharpness", return_value=sharp(1500, 1800)):
+        with mock.patch.object(self.scan, "sharpness", return_value=sharp(1300, 1500)):
             o = self.scan.optisave(1)
-            self.assertEqual((o["scale"], o["dpi"], o["detail_dpi"]), (0.575, 2070, 1800))  # the sharper axis, 15 % above it
+            self.assertEqual((o["scale"], o["dpi"], o["detail_dpi"]), (0.625, 2250, 1500))  # the sharper axis, half as much again
             status, body, _ = self.call("/api/export", {"frames": [1], "format": "tiff", "optisave": True})
             self.assertEqual(status, 200)
             out = json.loads(body)
             with Image.open(self.folder / out["files"][0]) as im:
                 small = im.size
-            self.assertEqual(out["optisave"], [{"frame": out["optisave"][0]["frame"], "scale": 0.575, "size": list(small), "dpi": 2070}])
+            self.assertEqual(out["optisave"], [{"frame": out["optisave"][0]["frame"], "scale": 0.625, "size": list(small), "dpi": 2250}])
             status, body, _ = self.call("/api/export", {"frames": [1], "format": "tiff"})
             with Image.open(self.folder / json.loads(body)["files"][0]) as im:
                 full = im.size
             self.assertNotIn("optisave", json.loads(body))
-            self.assertEqual(small, (round(full[0] * 0.575), round(full[1] * 0.575)))
-            self.assertEqual(json.loads(self.call("/api/frame/1/optisave")[1])["scale"], 0.575)
+            self.assertEqual(small, (round(full[0] * 0.625), round(full[1] * 0.625)))
+            self.assertEqual(json.loads(self.call("/api/frame/1/optisave")[1])["scale"], 0.625)
         for found, why in ((sharp(3000, 3100), "nearly the full size"), (sharp(None, None, "full"), "pixel pitch"), (sharp(None, None, "none"), "not measured"),
                            (sharp(100, 200), None)):
             with mock.patch.object(self.scan, "sharpness", return_value=found):

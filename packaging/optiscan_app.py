@@ -269,7 +269,7 @@ def menu() -> list:
     the one with Cut, Copy and Paste that pywebview makes on macOS (no_toolbar_items)."""
     return [Menu("Edit", menu_items([("Show Scans Folder in Finder", "scans-show")])),
             Menu("Settings", menu_items([("Settings…", "general")])),  # one window holds the look, the folder, the keys, the panels
-            Menu("Help", [*menu_items([("Check for Updates…", "update-check"), ("Report a Problem…", "report"), None,
+            Menu("Help", [*menu_items([("OptiScan 135i User Guide", "guide"), None, ("Check for Updates…", "update-check"), ("Report a Problem…", "report"), None,
                                        ("OptiScan on GitHub", "repo"), ("Support OptiScan on Ko-fi", "support")]),
                           MenuSeparator(), MenuAction("Open Source Licences", licences)])]
 

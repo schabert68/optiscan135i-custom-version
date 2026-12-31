@@ -69,6 +69,7 @@ flowchart TD
 |---|---|
 | `framefind.py` | Finds the holder and the frames by the picture: how many there are and where they lie. Used by the editor and scan plans. |
 | `frames.py` | The layout of a pass, its six strip-holder windows, and the cutting of frames into TIFF files (`optiscan frames`). |
+| `filmkind.py` | What the film of a preview looks like: a colour negative, black and white, or a slide. A hint for the person. |
 | `meter.py` | Measures the frames of a stored pass and says the longest exposure the film can take (`prescan`, `meter`, the editor). |
 | `preview.py` | Writes `preview.png`, a rough positive of the frames side by side. Used by `prescan` and `meter --out`. |
 

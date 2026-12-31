@@ -405,6 +405,8 @@ class ShadowsTest(unittest.TestCase):
                 self.assertAlmostEqual(entry["passes"][0]["fit"]["green"]["a"], 4, delta=0.05)
                 once, off = self.error(first, light, dark)[0], self.error(joined, light, dark)
                 self.assertLess(off[0], 0.5 * once)
+                self.assertGreater(entry["passes"][0]["shadows"]["used"], 0.5)
+                self.assertNotIn("why", entry["passes"][0]["shadows"])
                 self.assertLess(off[1], 1.0)  # and no other tone
                 self.assertLess(abs(self.error(twice, light, dark)[0] / once - 0.71), 0.03)
                 bright = light > 25000
@@ -413,10 +415,17 @@ class ShadowsTest(unittest.TestCase):
     def test_light_that_spilt_over_is_not_taken_for_picture(self):
         light = self.slide(slice(1000, 2600))
         dark = (light < 1500) & (light > 40)
-        first, joined, _ = self.join(light, 4, True, spill=0.02)
+        first, joined, entry = self.join(light, 4, True, spill=0.02)
+        self.assertEqual(entry["passes"][0]["shadows"]["why"], "spill")  # and the person is told
         once, off = self.error(first, light, dark), self.error(joined, light, dark)
         self.assertLess(off[0], 1.05 * once[0])
         self.assertLess(off[1], 3.0)
+
+    def test_a_slide_without_shadows_has_nothing_for_the_longer_pass(self):
+        light = np.maximum(self.slide(slice(2600, 4300)), 26000)
+        fits = [(4.0, 0.0, 1.0, 60000.0)] * 3
+        said = merge.served(np.repeat(light[..., None] if light.ndim == 2 else light, 3 if light.ndim == 2 else 1, axis=2).astype(np.uint16), np.zeros((*light.shape[:2], 3), np.float32), fits)
+        self.assertEqual(said["why"], "light")
 
     def test_a_pass_that_is_not_longer_is_left_out(self):
         """As the simulated scanner has it: the same light at any exposure. The frame stays the first pass."""

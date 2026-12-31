@@ -318,7 +318,8 @@ def frame_windows(samples, dpi: int, width: int = frames.WIDTH, holder: str = "a
     return windows, about
 
 
-def measure(samples, dpi: int | None = None, white_line=None, holder: str = "auto", windows=None, level=None, model=models.OF135) -> dict:
+def measure(samples, dpi: int | None = None, white_line=None, holder: str = "auto", windows=None, level=None, model=models.OF135,
+            negative: bool = True) -> dict:
     """Every frame of the pass: its levels, the exposure a pass over
     the whole holder can have, and for a pass frame by frame the exposure and
     the lines of each frame. `white_line`: path of the pass's calibration
@@ -331,13 +332,14 @@ def measure(samples, dpi: int | None = None, white_line=None, holder: str = "aut
     `level`: the shading table's level of the pass (its pass.json "table_level":
     a 135i's is lower than the 135's scan.FLAT[1], which is the default).
     `model`: the scanner that made the pass; its level is taken where `level`
-    is not given, and its well and the film's place across the line."""
+    is not given, and its well and the film's place across the line.
+    `negative`: False for slide film (framefind.find)."""
     dpi = dpi or frames.dpi_of(samples)
     if model.product_id != models.OF135.product_id:
         level = level or scan.flat(model)[1]
     about = None
     if windows is None:
-        windows, about = frame_windows(samples, dpi, frames.WIDTH, holder, model=model)
+        windows, about = frame_windows(samples, dpi, frames.WIDTH, holder, negative, model=model)
     measured = [_lines(samples, *w, dpi) for w in windows]
     whole = [[_levels([v for line in lines for v in line]) for lines in m] for m in measured]
     marks = (about or {}).get("frames") or []

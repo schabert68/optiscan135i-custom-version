@@ -18,7 +18,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def release(tag="v9.9.9", url=None, body="notes"):
-    return {"tag_name": tag, "html_url": url or f"https://github.com/{support.REPO}/releases/tag/{tag}", "body": body}
+    return {"tag_name": tag, "html_url": url or f"https://github.com/{support.OWN_REPO}/releases/tag/{tag}", "body": body}
+
+
+def listed(*args, **kw):
+    """GitHub's list of releases, with this one in it."""
+    return [release(*args, **kw)]
 
 
 class NumbersTests(unittest.TestCase):
@@ -36,14 +41,14 @@ class CheckUpdateTests(unittest.TestCase):
         self.addCleanup(setattr, support, "_checked", None)
 
     def test_newer_same_older(self):
-        got = support.check_update(True, fetch=lambda u: release("v0.2.0"), current="0.1.0")
+        got = support.check_update(True, fetch=lambda u: listed("v0.2.0"), current="0.1.0")
         self.assertTrue(got["newer"])
-        self.assertEqual((got["current"], got["latest"]), ("0.1.0", "0.2.0"))
-        self.assertFalse(support.check_update(True, fetch=lambda u: release("v0.1.0"), current="0.1.0")["newer"])
-        self.assertFalse(support.check_update(True, fetch=lambda u: release("v0.0.9"), current="0.1.0")["newer"])
+        self.assertEqual((got["version"], got["latest"]), ("0.1.0", "0.2.0"))
+        self.assertFalse(support.check_update(True, fetch=lambda u: listed("v0.1.0"), current="0.1.0")["newer"])
+        self.assertFalse(support.check_update(True, fetch=lambda u: listed("v0.0.9"), current="0.1.0")["newer"])
 
     def test_asks_the_latest_release_url(self):
-        fetch = mock.Mock(return_value=release())
+        fetch = mock.Mock(return_value=[release()])
         support.check_update(True, fetch=fetch, current="0.1.0")
         fetch.assert_called_once_with(support.LATEST)
 
@@ -51,19 +56,26 @@ class CheckUpdateTests(unittest.TestCase):
         def boom(url):
             raise OSError("no network")
         got = support.check_update(True, fetch=boom, current="0.1.0")
-        self.assertEqual(set(got), {"version", "current", "error"})
+        self.assertEqual(set(got), {"version", "based_on", "error"})
         self.assertIn("no network", got["error"])
 
     def test_foreign_release_link_is_replaced(self):
-        got = support.check_update(True, fetch=lambda u: release(url="https://evil.example/x"), current="0.1.0")
+        got = support.check_update(True, fetch=lambda u: listed(url="https://evil.example/x"), current="0.1.0")
         self.assertEqual(got["url"], support.LINKS["releases"])
-        got = support.check_update(True, fetch=lambda u: release(url=f"https://github.com/{support.REPO}-evil/x"), current="0.1.0")
+        got = support.check_update(True, fetch=lambda u: listed(url=f"https://github.com/{support.OWN_REPO}-evil/x"), current="0.1.0")
         self.assertEqual(got["url"], support.LINKS["releases"])
-        own = f"https://github.com/{support.REPO}/releases/tag/v9"
-        self.assertEqual(support.check_update(True, fetch=lambda u: release(url=own), current="0.1.0")["url"], own)
+        own = f"https://github.com/{support.OWN_REPO}/releases/tag/v9"
+        self.assertEqual(support.check_update(True, fetch=lambda u: listed(url=own), current="0.1.0")["url"], own)
+
+    def test_the_highest_number_counts_and_no_draft(self):
+        """Test versions are in the list and not in GitHub's "latest"; the one published last need not be the newest."""
+        given = [release("v1.3.1"), {**release("v1.10.0"), "prerelease": True}, release("v1.9.0"), {**release("v2.0.0"), "draft": True}, release("words")]
+        got = support.check_update(True, fetch=lambda u: given, current="1.9.0")
+        self.assertEqual((got["latest"], got["newer"]), ("1.10.0", True))
+        self.assertIn("no release", support.check_update(True, fetch=lambda u: [], current="1.9.0")["error"])
 
     def test_cache(self):
-        fetch = mock.Mock(return_value=release())
+        fetch = mock.Mock(return_value=[release()])
         support.check_update(fetch=fetch, current="0.1.0")
         support.check_update(fetch=fetch, current="0.1.0")
         self.assertEqual(fetch.call_count, 1)
@@ -94,12 +106,17 @@ class LinkTests(unittest.TestCase):
             support.open_link("release")
         self.assertEqual([c.args[0] for c in op.call_args_list], [support.LINKS["releases"], "https://github.com/x/y/"])
 
-    def test_faults_of_this_version_go_to_its_own_page(self):
-        """NordicLab did not make the changes: only the look for a new official version asks at theirs."""
-        for which in ("repo", "issue", "issues"):
-            self.assertTrue(support.LINKS[which].startswith("https://github.com/schabert68/optiscan135i-custom-version"), which)
-        for url in (support.LINKS["releases"], support.LATEST):
-            self.assertIn("sasha-nordiclab/optiscan135/releases/latest", url)
+    def test_everything_of_this_version_is_on_its_own_page(self):
+        """NordicLab did not make the changes; and a new version of theirs is not one of this program."""
+        for url in (*(support.LINKS[w] for w in ("repo", "issue", "issues", "releases")), support.LATEST):
+            self.assertIn("schabert68/optiscan135i-custom-version", url)
+
+    def test_the_guide_opens_when_it_is_there(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(support.desktop, "open_file") as op:
+            self.assertFalse(support.open_guide(Path(d)))
+            (Path(d) / support.GUIDE).write_bytes(b"%PDF-")
+            self.assertTrue(support.open_guide(Path(d)))
+        op.assert_called_once_with(Path(d) / support.GUIDE)
 
 
 class LogAndReportTests(unittest.TestCase):

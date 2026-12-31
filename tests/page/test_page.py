@@ -826,7 +826,7 @@ console.log(JSON.stringify([slide, plain, both, passesOf(f, {{ colours: true }},
         done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.stderr, "")
         want = [[e] + ([x] if (x := meter.shadow_exposure(e, 8)) else []) for e in asked]
-        self.assertEqual(json.loads(done.stdout), [want, [2], [1, 4, 4], [1.5, 2.5, 6]])
+        self.assertEqual(json.loads(done.stdout), [want, [2], [1, 1, 4], [1.5, 2.5, 6]])
 
     def test_a_view_moved_is_not_a_correction(self):
         """Moving and zooming keep the step back (Undo reset) and do not have the small pictures made again."""

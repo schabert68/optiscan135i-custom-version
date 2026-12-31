@@ -32,16 +32,16 @@ from optiscan import BASED_ON, __version__
 from optiscan.core import runlog
 from optiscan.plustek import models
 
-REPO = "sasha-nordiclab/optiscan135"  # the official program: its newest release is looked for
-OWN_REPO = "schabert68/optiscan135i-custom-version"  # this modified version: its faults are not NordicLab's to hear of
+OWN_REPO = "schabert68/optiscan135i-custom-version"  # this modified version: its newest release is looked for, and its faults are not NordicLab's to hear of
 LINKS = {  # what the page and the Mac app's Help menu may open in the browser: these and nothing else
     "repo": f"https://github.com/{OWN_REPO}",
-    "releases": f"https://github.com/{REPO}/releases/latest",
+    "releases": f"https://github.com/{OWN_REPO}/releases",
     "issue": f"https://github.com/{OWN_REPO}/issues/new?template=bug_report.yml",
     "issues": f"https://github.com/{OWN_REPO}/issues",
     "support": "https://ko-fi.com/nordiclab",
 }
-LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+LATEST = f"https://api.github.com/repos/{OWN_REPO}/releases?per_page=20"  # the list: "latest" leaves out what is marked as a test version, as all of these are
+GUIDE = "OptiScan-135i-User-Guide-A5.pdf"  # beside the page inside the application (put there when it is built); not in the source
 CURL = shutil.which("curl") or "/usr/bin/curl"  # macOS and Windows 10 and newer have curl; most Linux systems too
 LOGS = desktop.logs_dir()
 LOG_NAME = "optiscan.log"
@@ -103,25 +103,27 @@ def _fetch(url: str) -> dict:
     return json.loads(done.stdout)
 
 
-def check_update(force: bool = False, fetch=_fetch, current: str = BASED_ON) -> dict:
-    """Whether NordicLab has published an OptiScan 135 newer than the one this version was made from ("current"): {"version": of this
-    program, "current", "latest", "newer", "url", "notes"} from the newest release on GitHub, or {"current", "error"} when
+def check_update(force: bool = False, fetch=_fetch, current: str = __version__) -> dict:
+    """Whether a newer version of this program is on its own GitHub page: {"version": of this program, "based_on": the OptiScan 135
+    it was made from, "latest", "newer", "url", "notes"} from the release with the highest number, or {"version", "error"} when
     GitHub cannot be reached or the project has no release. An answer is kept for CHECK_EVERY unless `force`."""
     global _checked, _checked_at
     with _lock:
         if not force and _checked is not None and time.time() - _checked_at < CHECK_EVERY:
             return _checked
     try:
-        release = fetch(LATEST)
+        release = max((r for r in fetch(LATEST) if not r.get("draft") and numbers(r.get("tag_name") or "")), key=lambda r: numbers(r["tag_name"]), default=None)
+        if release is None:
+            raise LookupError("404: no release")
         latest = str(release["tag_name"]).lstrip("vV")
         url = str(release.get("html_url") or "")
-        if not url.startswith(f"https://github.com/{REPO}/"):  # the link the page offers is the project's own, whatever came back
+        if not url.startswith(f"https://github.com/{OWN_REPO}/"):  # the link the page offers is the project's own, whatever came back
             url = LINKS["releases"]
-        result = {"version": __version__, "current": current, "latest": latest, "newer": numbers(latest) > numbers(current), "url": url,
+        result = {"version": current, "based_on": BASED_ON, "latest": latest, "newer": numbers(latest) > numbers(current), "url": url,
                   "notes": str(release.get("body") or "")[:2000]}
     except Exception as e:  # no network, no release yet, a limit of the API: said, never raised
         text = f"{type(e).__name__}: {e}"[:200]
-        result = {"version": __version__, "current": current, "error": "no release is published yet" if "404" in text else text}
+        result = {"version": current, "based_on": BASED_ON, "error": "no release is published yet" if "404" in text else text}
     with _lock:
         _checked, _checked_at = result, time.time()
     return result
@@ -135,6 +137,15 @@ def open_link(which: str) -> bool:
     if not url:
         return False
     webbrowser.open(url)
+    return True
+
+
+def open_guide(folder: Path) -> bool:
+    """The user guide (GUIDE in `folder`, the page's) in the system's program for PDFs; False when it is not there (run from the source)."""
+    guide = Path(folder) / GUIDE
+    if not guide.is_file():
+        return False
+    desktop.open_file(guide)
     return True
 
 

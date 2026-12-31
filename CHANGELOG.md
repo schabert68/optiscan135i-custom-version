@@ -3,6 +3,18 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.3.2
+
+- **Scan twice of a slide repeats its main pass**, the one that serves the whole picture. With OptiScan on it repeated the long
+  pass, which is good in the shadows alone: a real slide scanned so on a 135i came out as noisy as without. Worked out on that slide, the
+  noise is a third lower now, and the scan is shorter.
+- **A pass that gave the picture nothing is said** at the end of the scan, with the reason, and noted beside the scanner's logs.
+- **The app warns when the film looks like another than the one chosen**, such as slide film with Film on Colour, with a button to change it.
+- **The frames of slide film are looked for as slides when the scan is planned** too, so that a dark end is not left out.
+- **OptiSave keeps more detail**: half as many pixels again as the detail measured in the frame, before 15 % more.
+- **The look for updates is for this version**, on its own GitHub page. The official program's versions are no longer announced.
+- **Help › OptiScan 135i User Guide** opens the A5 guide, which is inside the app. So does User guide under Settings, General.
+
 ## OptiScan 135i 1.3.1
 
 - **Connect names another copy of OptiScan that is open**, NordicLab's own or an older one, and asks you to quit it. Two copies
