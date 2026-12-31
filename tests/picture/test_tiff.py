@@ -162,5 +162,34 @@ class Write(unittest.TestCase):
             self.assertEqual((path.read_bytes(), len(list(Path(folder).iterdir()))), (whole, 1))
 
 
+class Grey(unittest.TestCase):
+    """A black and white film: one channel, with a profile that gives a neutral place the value it has in the picture of three."""
+
+    def test_one_channel_reads_back_and_is_a_third(self):
+        import io
+        import tempfile
+        from pathlib import Path
+
+        import numpy as np
+        from PIL import Image, ImageCms
+
+        from optiscan.picture import colour, develop
+        ramp = np.tile(np.linspace(0, 65535, 300).astype("<u2"), (20, 1))
+        with tempfile.TemporaryDirectory() as t:
+            for space in ("srgb", "prophoto"):
+                p = Path(t) / f"{space}.tif"
+                tiff.write(p, 300, 20, (r.tobytes() for r in ramp), 3600, icc=colour.icc_grey_profile(space), made=tiff.made_by("OpticFilm 135i"), samples=1)
+                self.assertLess(p.stat().st_size, 300 * 20 * 2 + 4096)
+                with Image.open(p) as im:
+                    self.assertEqual((im.mode, im.size, round(im.info["dpi"][0])), ("I;16", (300, 20), 3600))
+                    self.assertTrue(np.array_equal(np.asarray(im), ramp))
+                    grey = ImageCms.ImageCmsProfile(io.BytesIO(im.info["icc_profile"]))
+                eight = (ramp >> 8).astype("u1")
+                to = ImageCms.createProfile("sRGB")
+                one = np.asarray(ImageCms.profileToProfile(Image.fromarray(eight), grey, to, outputMode="RGB")).astype(int)
+                three = np.asarray(ImageCms.profileToProfile(Image.fromarray(np.stack([eight] * 3, -1)), ImageCms.ImageCmsProfile(io.BytesIO(develop.tiff_profile(space))), to)).astype(int)
+                self.assertLessEqual(np.abs(one - three).max(), 2, space)
+
+
 if __name__ == "__main__":
     unittest.main()

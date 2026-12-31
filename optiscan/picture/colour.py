@@ -85,6 +85,11 @@ def icc_matrix_profile(description: str, primaries_xy, white_xy, gamma: float) -
             (b"wtpt", _xyz_tag(xyz_of(D50))),
             (b"rXYZ", _xyz_tag(m[:, 0])), (b"gXYZ", _xyz_tag(m[:, 1])), (b"bXYZ", _xyz_tag(m[:, 2])),
             (b"rTRC", _curve(gamma)), (b"gTRC", _curve(gamma)), (b"bTRC", _curve(gamma))]
+    return _icc(b"RGB ", tags)
+
+
+def _icc(channels: bytes, tags: list) -> bytes:
+    """A display profile of the tags given: the header, their table and their bodies."""
     at = 128 + 4 + 12 * len(tags)
     table, body = b"", b""
     for sig, data in tags:
@@ -92,11 +97,23 @@ def icc_matrix_profile(description: str, primaries_xy, white_xy, gamma: float) -
         table += sig + struct.pack(">LL", at + len(body), len(data))
         body += data
     size = at + len(body)
-    header = struct.pack(">L4sL4s4s4s", size, b"\x00" * 4, 0x02100000, b"mntr", b"RGB ", b"XYZ ")
+    header = struct.pack(">L4sL4s4s4s", size, b"\x00" * 4, 0x02100000, b"mntr", channels, b"XYZ ")
     header += struct.pack(">6H", 2026, 12, 8, 0, 0, 0) + b"acsp" + b"APPL" + struct.pack(">L", 0) + b"\x00" * 4 + b"\x00" * 4 + b"\x00" * 8
     header += struct.pack(">L", 0) + b"".join(_s15(v) for v in xyz_of(D50)) + b"\x00" * 4 + b"\x00" * 16 + b"\x00" * 28
     assert len(header) == 128, len(header)
     return header + struct.pack(">L", len(tags)) + table + body
+
+
+def icc_grey_profile(space: str) -> bytes:
+    """An ICC v2.1 profile for a picture of one channel (a black and white film) whose values are those of a neutral place of
+    `space`: "srgb", its curve as a table, or "prophoto", gamma 1.8."""
+    if space == "prophoto":
+        curve = _curve(PROPHOTO_GAMMA)
+    else:
+        table = np.round(linear(np.linspace(0.0, 1.0, 1024)) * 65535).astype(">u2")
+        curve = b"curv\x00\x00\x00\x00" + struct.pack(">L", len(table)) + table.tobytes()
+    return _icc(b"GRAY", [(b"desc", _desc("Grey, gamma 1.8" if space == "prophoto" else "Grey, sRGB curve")),
+                          (b"cprt", _text("No copyright, made by OptiScan 135i")), (b"wtpt", _xyz_tag(xyz_of(D50))), (b"kTRC", curve)])
 
 
 def prophoto_profile() -> bytes:

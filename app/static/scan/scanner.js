@@ -290,7 +290,7 @@ const wanted = () => frameRows().map((r) => ({
   exposure: r.querySelector(".on").checked ? Math.round(10 * +r.querySelector(".exp").value) / 10 : 0,
   colours: r.querySelector(".colours").checked,
   twice: r.querySelector(".twice").checked,
-  infrared: r.querySelector(".dust").checked,
+  infrared: r.querySelector(".dust").dataset.kept === undefined ? r.querySelector(".dust").checked : !!r.querySelector(".dust").dataset.kept,  // what is wanted where there is infrared light: the scanner leaves it out itself
 }));
 // Infrared of a frame: taken and its dust marked where the row says so, when the scanner has the light, the film lets it
 // through and the settings do not say otherwise (scanner.infrared_wanted, _infrared_for).
@@ -347,7 +347,10 @@ function framesNote() {
       ? `OptiScan: ${more.length ? `after the pass at this exposure, pass the slide again at ${more[0]} for its shadows, and join the two: less noise in the dark parts` : "nothing more: this slide is dark enough to take the longest exposure of the scanner in one pass. Scan twice gives cleaner shadows"}`
       : `OptiScan: after the pass at this exposure, ${more.length ? `pass the frame again at ${more.join(" and ")} for green and blue` : "nothing more: no colour of this frame takes a longer pass"}, and join the passes`);
     const dust = row.querySelector(".dust");
+    if (lightless && dust.dataset.kept === undefined) { dust.dataset.kept = dust.checked ? "1" : ""; dust.checked = false; }  // no such pass is made: no tick says there is
+    else if (!lightless && dust.dataset.kept !== undefined) { dust.checked = !!dust.dataset.kept; delete dust.dataset.kept; }  // the choice of before is back with a colour film
     dust.disabled = !!lightless;
+    if (lightless) dust.dataset.none = "1"; else delete dust.dataset.none;  // else the end of a scan put it on again (render)
     say(dust.parentElement, lightless ? `Mark dust: ${lightless}` : `Mark dust in frame ${f.number}: one more quick pass by infrared light, and Dust marks what it shows. Off: no such pass for this frame. Colour film and slides, not black and white`);
     if (!w.exposure) return;
     if (!fits) { bad = true; return; }
@@ -396,7 +399,8 @@ function restorePicks() {
     else if (w.exposure && same) r.querySelector(".exp").value = w.exposure;
     if (!box.disabled || slides()) box.checked = !!w.colours;  // of a slide the exposure set by hand decides (framesNote)
     r.querySelector(".twice").checked = !!w.twice;
-    r.querySelector(".dust").checked = w.infrared !== false;
+    if (r.querySelector(".dust").dataset.kept === undefined) r.querySelector(".dust").checked = w.infrared !== false;
+    else r.querySelector(".dust").dataset.kept = w.infrared !== false ? "1" : "";
   });
 }
 // Before a preview the table is there already, with nothing to choose yet: the section never comes and goes.

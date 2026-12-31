@@ -56,7 +56,7 @@ const canResize = (t) => isTiff(t) || t.format === "jpeg";
 const sizing = (t) => (canResize(t) && t.resize ? { resize: t.resize, resize_to: t.resizeTo, ...(t.resize === "print" ? { paper: t.paper } : {}) } : {});
 const isTiff = (t) => EXT[t.format] === "tif";
 const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
-  ...(isTiff(t) && t.optisave && !t.resize ? { optisave: true } : {}), ...sizing(t) });
+  ...(isTiff(t) && t.optisave && !t.resize ? { optisave: true } : {}), ...(isTiff(t) && t.grey !== false ? { grey: true } : {}), ...sizing(t) });
 const keep = (list) => setPref("export", { targets: list });
 
 // Two ticked targets that would write the same files: the same format twice into one folder, or two formats of one
@@ -89,6 +89,7 @@ function drawTargets() {
       + `<label title="${t.resize ? `From ${LIMITS[t.resize][0]} to ${LIMITS[t.resize][1]}` : ""}"><input type="number" class="resize-to" step="1"${t.resize ? ` min="${LIMITS[t.resize][0]}" max="${LIMITS[t.resize][1]}" value="${t.resizeTo}"` : ""}> ${UNITS[t.resize] || ""}</label></div>`
       + `<div class="sized" title="The file of the frame shown"></div>`
       + `<div class="row opti"${isTiff(t) && !t.resize ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
+      + `<div class="row grey"${isTiff(t) && $("app").classList.contains("bw") ? "" : " hidden"}><label title="A black and white picture needs one channel, not three: the same picture, 16 bit, in a third of the file. Untick it for a program that wants RGB, or to tone the picture there"><input type="checkbox" class="greyed"${t.grey !== false ? " checked" : ""}> Grey: a third of the file size</label></div>`
       + `<div class="saving" title="What OptiSave does with the frame shown"></div>`
       + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative">The frame as scanned (a negative), the editor's settings inside</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
@@ -110,6 +111,7 @@ function drawTargets() {
     el.querySelector(".resize").onchange = (e) => change({ resize: e.target.value, resizeTo: undefined });
     el.querySelector(".resize-to").onchange = (e) => change({ resizeTo: within(t.resize, e.target.value) });
     el.querySelector(".paper").onchange = (e) => change({ paper: e.target.value });
+    el.querySelector(".greyed").onchange = (e) => change({ grey: e.target.checked });
     el.querySelector(".optisave").onchange = (e) => change({ optisave: e.target.checked });
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
     el.querySelectorAll(".colour button").forEach((b) => (b.onclick = () => change({ colour: b.dataset.v })));
@@ -182,7 +184,7 @@ async function drawPreview() {
   if (box.hidden) return;
   finish.drawSize();
   drawSaving();
-  const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, want = `${key}|${JSON.stringify({ ...options(t), optisave: 0, resize: 0, resize_to: 0, paper: 0 })}`;
+  const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, want = `${key}|${JSON.stringify({ ...options(t), optisave: 0, grey: 0, resize: 0, resize_to: 0, paper: 0 })}`;
   if (previewOf !== key) {  // another frame: its small picture until the renders come
     previewOf = key;
     drawn = "";
@@ -616,7 +618,8 @@ const look = () => {
   shown = now;
 };
 new MutationObserver(look).observe(app, { attributes: true, attributeFilter: ["class"] });
-window.addEventListener("optiscan:opened", () => { if (scan) scan.at = Date.now(); if (shown) loadFrames(); });
+// "optiscan:cut": the frames were cut or trimmed anew (cut.js), as many as before: their pictures are asked for once more, as another version of them
+for (const name of ["optiscan:opened", "optiscan:cut"]) window.addEventListener(name, () => { if (scan) scan.at = Date.now(); if (shown) loadFrames(); });
 const tickedNow = () => (scan?.frames || []).filter((f) => ticked.has(f.number)).map((f) => f.number);
 finish.begin({ shown: shownFrame, frame: () => scan?.frames.find((f) => f.number === shownFrame()), ticked: tickedNow, note,
   first: () => targets().find((t) => t.on), format: () => (targets()[focus] || targets()[0])?.format, redraw: () => { drawn = ""; schedulePreview(true); } });

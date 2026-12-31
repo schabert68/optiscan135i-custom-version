@@ -15,7 +15,7 @@ from PIL import Image
 from app.scans import dust, finish
 from app.system import jsonfile
 from optiscan.core import dng
-from optiscan.picture import chain, develop, negative
+from optiscan.picture import chain, colour, develop, negative
 
 PREVIEW = 720  # the longest side of the export preview
 _running: list = []  # the folders of the scans whose frames are being exported now: the scan may not be the one open any more
@@ -81,6 +81,7 @@ def export_options(source: dict) -> dict:
     except (TypeError, ValueError):
         raise ValueError("margin: a number from 0 to 20 (percent of the picture's shorter side)") from None
     optisave = source.get("optisave") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")
+    grey = source.get("grey") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")  # one channel, of a black and white film only (Exports.export_many)
     resize, to, paper = source.get("resize") or None, source.get("resize_to"), source.get("paper") or "a4"
     if resize is not None and (not isinstance(resize, str) or resize not in RESIZES):
         raise ValueError("resize: dpi, pixels or print")
@@ -97,7 +98,7 @@ def export_options(source: dict) -> dict:
         optisave = False  # the person's own size goes before the one OptiSave would choose
     else:
         resize = to = None
-    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave,
+    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave, **({"grey": True} if grey else {}),
             **({"resize": resize, "resize_to": to, **({"paper": paper} if resize == "print" else {})} if resize else {})}
 
 
@@ -245,6 +246,7 @@ class Exports:
                        "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": EXPORT_EXT.get(fmt, "jpg"),
                        "sizes": {n: self.resized(n, t) for n in numbers} if t.get("resize") and fmt not in ("dng", "instagram")
                        else {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
+                       "grey": bool(t.get("grey") and tif and self.bw),  # a black and white film has the same number three times in every pixel
                        "out": {"format": fmt, "files": []}}
                 if t.get("optisave") and tif:
                     job["out"]["optisave"] = []
@@ -295,8 +297,12 @@ class Exports:
                         if job["ext"] == "tif":  # as develop.export_frame writes it
                             out = develop.reduced(words, scale) if scale != 1 else words
                             height, width = out.shape[:2]
-                            tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
-                                       dots, None, develop.tiff_profile(job["space"]), made, packet)
+                            if job["grey"]:
+                                tiff.write(p, width, height, (np.ascontiguousarray(row[:, 1]).tobytes() for row in out),
+                                           dots, None, colour.icc_grey_profile(job["space"]), made, packet, samples=1)
+                            else:
+                                tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
+                                           dots, None, develop.tiff_profile(job["space"]), made, packet)
                             saved(job, scale, (width, height))
                         elif fmt == "jpeg":
                             develop.save_jpeg(develop.to_8bit(develop.reduced(words, scale) if scale != 1 else words), p, 95, dots, self.scanner_name(), **more)
@@ -325,7 +331,7 @@ class Exports:
                         # the rows fill the bar of the frame up to here; a repair still to be made takes far longer than they do
                         top = EXPORT_ROWS_MENDING if touch[spaces[0]] and self._to_mend(n, s) else EXPORT_ROWS
                         args = (data, window, self.dpi, self.mirror, self.gains, self.numbers, n, s)
-                    if len(dev) == 1 and dev[0]["ext"] == "tif" and not finish.alters(end) and not about:  # one TIFF: written from the blocks, the frame held once
+                    if len(dev) == 1 and dev[0]["ext"] == "tif" and not dev[0]["grey"] and not finish.alters(end) and not about:  # one TIFF: written from the blocks, the frame held once
                         job, sp = dev[0], spaces[0]
                         scale = job["sizes"].get(n, {}).get("scale", 1.0)
                         size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, tag=job["sizes"].get(n, {}).get("dpi"), progress=rows(0.0, top), scanner=self.scanner_name())

@@ -1,4 +1,4 @@
-"""Uncompressed 16-bit RGB TIFF, written row by row. Standard library only."""
+"""Uncompressed 16-bit TIFF, RGB or grey, written row by row. Standard library only."""
 
 from __future__ import annotations
 
@@ -12,24 +12,24 @@ XMP = 700
 
 
 def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: bytes | None = None,
-           made: dict | None = None, xmp: bytes | None = None) -> bytes:
+           made: dict | None = None, xmp: bytes | None = None, samples: int = 3) -> bytes:
     """Everything before the pixel data: little-endian, one strip. `dpi_down`
     is the resolution down the picture where it differs from the one across.
     `icc` is an ICC profile to embed (tag 34675), `made` words by their tag (made_by), `xmp` a packet of XMP (tag 700); without them the header is as
-    it always was."""
-    if width * height * 6 > MOST - (1 << 20):
-        raise ValueError(f"a TIFF holds 4 GB at the most, and {width} x {height} pixels are {width * height * 6 / 1e9:.1f} GB: "
+    it always was. `samples` of a pixel: 3, or 1 for a grey picture."""
+    if width * height * 2 * samples > MOST - (1 << 20):
+        raise ValueError(f"a TIFF holds 4 GB at the most, and {width} x {height} pixels are {width * height * 2 * samples / 1e9:.1f} GB: "
                          "export the frames one by one, or at 3600 dpi")
     tags = [  # (tag, type, count, value or None for "stored after the directory")
         (256, _LONG, 1, width),
         (257, _LONG, 1, height),
-        (258, _SHORT, 3, None),      # bits per sample
+        (258, _SHORT, samples, 16 if samples == 1 else None),  # bits per sample
         (259, _SHORT, 1, 1),         # no compression
-        (262, _SHORT, 1, 2),         # RGB
+        (262, _SHORT, 1, 2 if samples == 3 else 1),  # RGB, or grey with 0 for black
         (273, _LONG, 1, None),       # strip offset
-        (277, _SHORT, 1, 3),         # samples per pixel
+        (277, _SHORT, 1, samples),   # samples per pixel
         (278, _LONG, 1, height),     # rows per strip
-        (279, _LONG, 1, width * height * 6),
+        (279, _LONG, 1, width * height * 2 * samples),
         (282, _RATIONAL, 1, None),   # x resolution
         (283, _RATIONAL, 1, None),   # y resolution
         (284, _SHORT, 1, 1),         # samples of a pixel stored together
@@ -71,15 +71,15 @@ MOST = 0xFFFFFFFF  # bytes: the offsets of a TIFF have 32 bits
 
 
 def write(path, width: int, height: int, rows, dpi: int, dpi_down: int | None = None, icc: bytes | None = None,
-          made: dict | None = None, xmp: bytes | None = None) -> None:
+          made: dict | None = None, xmp: bytes | None = None, samples: int = 3) -> None:
     """`rows`: `height` byte strings of `width` pixels, each three
-    little-endian 16-bit samples (red, green, blue). `icc`: a profile to embed. `made`: made_by. `xmp`: a packet to embed. The file is there whole or not at all."""
+    little-endian 16-bit samples (red, green, blue), or `samples` 1: one, grey. `icc`: a profile to embed. `made`: made_by. `xmp`: a packet to embed. The file is there whole or not at all."""
     with atomic.writing(path) as f:
-        f.write(header(width, height, dpi, dpi_down, icc, made, xmp))
+        f.write(header(width, height, dpi, dpi_down, icc, made, xmp, samples))
         n = 0
         for row in rows:
-            if len(row) != width * 6:
-                raise ValueError(f"row {n} has {len(row)} bytes, not {width * 6}")
+            if len(row) != width * 2 * samples:
+                raise ValueError(f"row {n} has {len(row)} bytes, not {width * 2 * samples}")
             f.write(row)
             n += 1
         if n != height:

@@ -3,6 +3,13 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.2.2
+
+- **Black and white TIFFs are a third of the size.** They had the same picture three times, as red, green and blue; now they are grey, 16 bit
+  as before. Export › Grey, on for black and white film; untick it for a program that wants RGB.
+- **Mark dust is not ticked for black and white film.** No infrared pass was made for it, but the ticks said so. They come back with colour film.
+- **Export shows a frame as it is cut now**, after it was trimmed or its sides were moved (after NordicLab's OptiScan 135 0.4.0).
+
 ## OptiScan 135i 1.2.1
 
 - **Edits are always saved.** Choosing 25 %, 50 % or 100 % during the plain look (Space) gave that frame a zoom that is no number, and

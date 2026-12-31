@@ -1381,5 +1381,15 @@ class FitTests(unittest.TestCase):
         self.assertEqual(self.window_size(None)[0], (1500, 950))
 
 
+class NoInfraredForThisFilm(unittest.TestCase):
+    """Mark dust stood ticked, and could be ticked, for a black and white film, of which no infrared pass is made (an owner's screen, 2026-12-31)."""
+
+    def test_the_box_is_off_and_stays_off_and_the_choice_is_kept(self):
+        text = (STATIC / "scan" / "scanner.js").read_text(encoding="utf-8")
+        self.assertIn('if (lightless) dust.dataset.none = "1"; else delete dust.dataset.none;', text)
+        self.assertIn('s.disabled = !!busy || s.dataset.none === "1"', text)
+        self.assertIn("dust.checked = !!dust.dataset.kept; delete dust.dataset.kept;", text)
+
+
 if __name__ == "__main__":
     unittest.main()
