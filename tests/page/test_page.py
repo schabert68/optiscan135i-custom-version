@@ -287,7 +287,7 @@ class ScannerPanelTests(unittest.TestCase):
                 self.assertTrue(note.inside(need(self, section)))
         self.assertIn('$("preview-only").hidden = !scan.preview;', SCRIPTS["main.js"])
         self.assertIn('$("ex-preview-only").hidden = !scan?.preview;', SCRIPTS["export.js"])
-        self.assertIn("$('preview-only').hidden = !info.preview;", (STATIC / "dust.html").read_text(encoding="utf-8"))
+        self.assertIn("el.hidden = !info.preview && !small();", (STATIC / "dust.html").read_text(encoding="utf-8"))
 
     def test_the_memory_limit_is_a_slider(self):
         """General: the limit in GB, read by the server as "memory", its bounds and what is taken now from /api/memory."""
@@ -633,7 +633,7 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertIn("finding = !!info.infrared", body)
         # the other waits of the page: what comes back is of the frame that asked, or is dropped
         for name in ("repair", "redoInfrared"):
-            tail = re.search(rf"async function {name}\(\) \{{(.*?)\n\n", page, re.S).group(1).split("const turn = opening;")[1]
+            tail = re.search(rf"async function {name}\((?:box)?\) \{{(.*?)\n\n", page, re.S).group(1).split("const turn = opening;")[1]
             self.assertTrue(tail.startswith(" if (frame != n) return;"))
             waits = re.findall(r"await [^;]+;\s*(if \(turn != opening\) return;)?", tail)
             self.assertTrue(waits and all(waits), tail)
@@ -704,11 +704,11 @@ class EditAndExportControlsTests(unittest.TestCase):
         js = SCRIPTS["export.js"]
         body = js[js.index("const leave = $("):js.index("window.optiscanLeaving = ")]
         code = """
-const nodes = {}, log = [];
+const nodes = {}, log = []; let slow = 0;
 const node = () => ({ open: false, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} });
 const $ = (id) => nodes[id] ??= node();
-const quit = () => log.push("quit"), askProject = (c) => log.push(`project ${c}`);
-globalThis.window = { pywebview: { api: { finish: () => log.push("finish") } } };
+globalThis.window = { pywebview: { api: { finish: () => log.push("finish"), quit: () => log.push("quit") } },
+  optiscanSave: async () => { await new Promise((r) => setTimeout(r, slow)); log.push("saved"); } };
 let work = { export: true, dust: false }, busy = null;
 globalThis.fetch = async (url) => ({ json: async () => (url === "/api/work" ? work : { busy }) });
 const later = () => new Promise((r) => setTimeout(r, 5));
@@ -716,7 +716,7 @@ const later = () => new Promise((r) => setTimeout(r, 5));
 const said = [], see = async () => { tellClosing(await scannerNow()); said.push([$("closing-ask-text").textContent, $("closing-go").hidden, $("closing-now").hidden]); };
 await askClosing(); await see();
 $("closing-go").onclick(); await later(); await see();
-work = {}; tellClosing(await scannerNow()); tellClosing(await scannerNow());
+work = {}; tellClosing(await scannerNow()); tellClosing(await scannerNow()); await later();
 const waited = [...log], shut = !leave.open; log.length = 0;
 await askClosing(); const plain = [...log]; log.length = 0;
 work = { dust: true }; await askClosing(); await see(); $("closing-now").onclick(); const last = [...log];
@@ -731,7 +731,7 @@ console.log(JSON.stringify({ said, waited, shut, plain, last, kept }));
         self.assertEqual(got["said"], [["Frames are being exported. Closing now leaves the frames not written yet out.", False, False],
                                        ["Frames are being exported. OptiScan closes when this is done.", True, False],
                                        ["Dust is being repaired. Closing now leaves the rest of the dust as it is.", False, False]])
-        self.assertEqual((got["waited"], got["shut"], got["plain"], got["last"]), (["project true"], True, ["project true"], ["quit"]))
+        self.assertEqual((got["waited"], got["shut"], got["plain"], got["last"]), (["saved", "quit"], True, ["saved", "quit"], ["quit"]))
         self.assertEqual(got["kept"], [])  # Keep open is meant: the end of the export closes nothing
 
     def test_closing_promises_no_way_out_of_a_holder_moved_by_hand(self):

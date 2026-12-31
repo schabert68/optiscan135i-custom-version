@@ -9,10 +9,16 @@ import * as finish from "./finish.js";
 
 const $ = (id) => document.getElementById(id);
 // DNG first: the format of a first start and of "+ Format" (the author's choice, 2026-12-12)
-const FORMATS = { dng: "DNG: the raw scan", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG", instagram: "JPEG for Instagram" };
+const FORMATS = { dng: "DNG", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG", instagram: "JPEG for Instagram" };
 const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG" };
 const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng" };
 const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // app/scans/exports.py EXPORT_FOLDERS
+// What a DNG holds. Lightroom and other raw programs know nothing of the settings made here: of the scan as it is they show the negative.
+const HOLDS = { scan: "Raw scan", developed: "Finished" };
+const HOLDS_TITLES = { scan: "The frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The settings of the frame and the numbers of the film are kept inside",
+  developed: "The finished picture: colour, tone, detail, crop and dust repair in it, linear 16 bit in ProPhoto RGB. Lightroom and Camera Raw show it as OptiScan does, and their controls work on it as on a raw file" };
+const holds = (t) => (HOLDS[t.holds] ? t.holds : "scan");
+const subOf = (t) => SUB[t.format] + (t.format === "dng" && holds(t) === "developed" ? "-finished" : "");
 const FITS = { crop: "Crop", pad: "Pad", none: "As is" };
 const FIT_TITLES = { crop: "Crop: a frame that is not 4:5 is cut to 4:5, 1080 x 1350", pad: "Pad: the whole frame inside 4:5, the rest of the 1080 x 1350 canvas filled with the border colour", none: "As is: nothing cropped, nothing added; the frame only made smaller to fit 1080 x 1350" };
 const COLOURS = { white: "White", black: "Black" };
@@ -56,7 +62,7 @@ const canResize = (t) => isTiff(t) || t.format === "jpeg";
 const sizing = (t) => (canResize(t) && t.resize ? { resize: t.resize, resize_to: t.resizeTo, ...(t.resize === "print" ? { paper: t.paper } : {}) } : {});
 const isTiff = (t) => EXT[t.format] === "tif";
 const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
-  ...(isTiff(t) && t.optisave && !t.resize ? { optisave: true } : {}), ...(isTiff(t) && t.grey !== false ? { grey: true } : {}), ...sizing(t) });
+  ...(isTiff(t) && t.optisave && !t.resize ? { optisave: true } : {}), ...(t.format === "dng" && holds(t) === "developed" ? { holds: "developed" } : {}), ...(isTiff(t) && t.grey !== false ? { grey: true } : {}), ...sizing(t) });
 const keep = (list) => setPref("export", { targets: list });
 
 // Two ticked targets that would write the same files: the same format twice into one folder, or two formats of one
@@ -64,7 +70,7 @@ const keep = (list) => setPref("export", { targets: list });
 function clash(list) {
   const seen = new Map();
   for (const t of list.filter((t) => t.on)) {
-    const key = t.folder ? `${t.folder}|${EXT[t.format]}` : `|${t.format}`;
+    const key = t.folder ? `${t.folder}|${EXT[t.format]}` : `|${subOf(t)}`;
     if (seen.has(key)) {
       const into = t.folderText || t.folder || "the folder next to the scan", other = seen.get(key).format;
       return other === t.format ? `${SHORT[t.format]} is ticked twice into ${into}: untick or remove one.`
@@ -91,7 +97,8 @@ function drawTargets() {
       + `<div class="row opti"${isTiff(t) && !t.resize ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
       + `<div class="row grey"${isTiff(t) && $("app").classList.contains("bw") ? "" : " hidden"}><label title="A black and white picture needs one channel, not three: the same picture, 16 bit, in a third of the file. Untick it for a program that wants RGB, or to tone the picture there"><input type="checkbox" class="greyed"${t.grey !== false ? " checked" : ""}> Grey: a third of the file size</label></div>`
       + `<div class="saving" title="What OptiSave does with the frame shown"></div>`
-      + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative">The frame as scanned (a negative), the editor's settings inside</div>`
+      + `<div class="row holds-row"${t.format === "dng" ? "" : " hidden"}><span class="lab">Holds</span><span class="seg holds">${Object.entries(HOLDS).map(([v, n]) => `<button data-v="${v}" title="${HOLDS_TITLES[v]}"${v === holds(t) ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
+      + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="${HOLDS_TITLES[holds(t)]}">${holds(t) === "developed" ? "The picture as you see it, for Lightroom and Camera Raw" : "The frame as scanned (a negative), the editor's settings inside"}</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
       + `<div class="row"><span class="lab">Fit</span><span class="seg fit" title="What is done with a frame that is not 4:5">${Object.entries(FITS).map(([v, n]) => `<button data-v="${v}" title="${FIT_TITLES[v]}"${v === t.fit ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
       + `<div class="row"><span class="lab">Border</span><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)"><input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
@@ -102,8 +109,8 @@ function drawTargets() {
     const folder = el.querySelector(".folder");
     folder.textContent = t.folder ? `Into ${lastPart(t.folderText || t.folder)}` : "Next to the scan";
     folder.title = t.folder ? `Into ${t.folderText || t.folder}, the name of the scan first in each file name. Click to choose another folder`
-      : `Into export/${SUB[t.format]} beside the pass of each scan. Click to choose a folder`;
-    el.querySelector(".where").textContent = t.folder ? (t.folderText || t.folder) : `export/${SUB[t.format]} beside the scan`;
+      : `Into export/${subOf(t)} beside the pass of each scan. Click to choose a folder`;
+    el.querySelector(".where").textContent = t.folder ? (t.folderText || t.folder) : `export/${subOf(t)} beside the scan`;
     el.querySelector(".where").title = el.querySelector(".where").textContent;
     const change = (part) => { const now = targets(); now[i] = { ...now[i], ...part }; keep(now); drawTargets(); };
     el.querySelector(".on").onchange = (e) => change({ on: e.target.checked });
@@ -111,6 +118,7 @@ function drawTargets() {
     el.querySelector(".resize").onchange = (e) => change({ resize: e.target.value, resizeTo: undefined });
     el.querySelector(".resize-to").onchange = (e) => change({ resizeTo: within(t.resize, e.target.value) });
     el.querySelector(".paper").onchange = (e) => change({ paper: e.target.value });
+    el.querySelectorAll(".holds button").forEach((b) => (b.onclick = () => change({ holds: b.dataset.v })));
     el.querySelector(".greyed").onchange = (e) => change({ grey: e.target.checked });
     el.querySelector(".optisave").onchange = (e) => change({ optisave: e.target.checked });
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
@@ -139,7 +147,7 @@ function drawTargets() {
 }
 
 async function reveal(t) {
-  const sub = scan ? `${scan.path}/export/${SUB[t.format]}` : "";
+  const sub = scan ? `${scan.path}/export/${subOf(t)}` : "";
   for (const path of t.folder ? [t.folder] : [sub, scan ? `${scan.path}/export` : "", scan?.path].filter(Boolean)) {
     const r = await fetch("/api/reveal", { method: "POST", body: JSON.stringify({ path }) });
     if (r.ok) return;
@@ -217,7 +225,7 @@ async function drawPreview() {
         pane.scrollTop = zoomAt.y * pane.scrollHeight - pane.clientHeight / 2;
       }
     }
-    const about = !dust ? "" : t.format === "dng" ? ". Written as the negative, without the dust repair" : dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : "";
+    const about = !dust ? "" : t.format === "dng" && holds(t) === "scan" ? ". Written as the negative, without the dust repair" : dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : "";
     caption(`${about}${zoomed ? ". Full size: click to fit" : ""}`);
   } catch (e) {
     if (seq === previewSeq) caption(`. No preview: ${e.message}`);
@@ -442,7 +450,7 @@ async function run(numbers) {
     list.forEach((t, i) => done.push({ t, out: { ...out.results[i], seconds: i ? 0 : out.seconds, ...(i ? {} : { dust: out.dust }) } }));
     const files = done.reduce((n, d) => n + d.out.files.length, 0), seconds = done.reduce((n, d) => n + d.out.seconds, 0);
     const end = out.stopped ? "Export stopped" : "Exported";  // stopped: the frames written until then are whole files
-    const where = done.map((d) => `${SHORT[d.t.format]}: ${d.t.folder ? d.t.folderText || d.t.folder : `export/${SUB[d.t.format]} beside the scan`}`).join("; ");
+    const where = done.map((d) => `${SHORT[d.t.format]}: ${d.t.folder ? d.t.folderText || d.t.folder : `export/${subOf(d.t)} beside the scan`}`).join("; ");
     const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
     const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
     const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
@@ -471,28 +479,22 @@ $("ex-stop").onclick = async () => {
 
 // ---------- deleting the project: the strip just scanned is temporary ----------
 // Asked inside the page (a dialog): which folder, how large, that it cannot be undone. Keep is the default, and so is
-// closing the question. The app asks the same when its window is closed with a scan open (window.optiscanClosing).
+// closing the question. Asked by the button only: closing the window asked it too until 1.2.2, and a film scanned a moment ago could go with it.
 const ask = $("project-ask");
 const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
-let closing = false;  // asked because the app is being closed: whatever is answered, the app closes then
-const quit = () => window.pywebview?.api?.quit?.();
-async function askProject(forClosing) {
-  closing = !!forClosing;
+async function askProject() {
   let info;
   try {
     const r = await fetch("/api/project");
     info = await r.json();
     if (!r.ok) throw new Error(info.error || r.status);
   } catch (e) {
-    if (closing) quit();  // nothing to ask about (no scan open)
-    else { note(`Delete project: ${e.message}`); }
+    note(`Delete project: ${e.message}`);
     return false;
   }
   $("project-ask-error").hidden = true;
   const del = $("project-delete");
-  if (closing && info.earlier) { quit(); return false; }  // a scan opened from the list is kept, without a question
   if (info.exports_inside) {
-    if (closing) { quit(); return false; }  // nothing can be deleted: the app just closes
     $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Export into another folder first (Export, Into a folder), or keep the project.`;
     del.hidden = true;
   } else {
@@ -504,7 +506,6 @@ async function askProject(forClosing) {
   $("project-keep").focus();
   return true;
 }
-ask.addEventListener("close", () => { if (closing && ask.returnValue !== "deleted") quit(); });  // Keep, Esc: kept, and the app closes
 $("project-keep").onclick = () => ask.close("keep");
 $("project-delete").onclick = async () => {
   const del = $("project-delete");
@@ -514,7 +515,6 @@ $("project-delete").onclick = async () => {
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);
     ask.close("deleted");
-    if (closing) { quit(); return; }
     sessionStorage.removeItem("optiscan-frame-picks");
     sessionStorage.setItem("optiscan-tab", "scan");
     location.reload();  // every window anew, with nothing open
@@ -525,14 +525,21 @@ $("project-delete").onclick = async () => {
     del.disabled = false;
   }
 };
-$("ex-delete").onclick = () => askProject(false);
+$("ex-delete").onclick = () => askProject();
 
 // ---------- closing the app while the scanner works ----------
 // The window stays open till the scanner is at rest: Api.finish (packaging/optiscan_app.py) stops the job, waits for the
 // frames to be put together and brings the holder out, and what it does is shown here meanwhile.
 // The same with an export or a dust repair at work (/api/work): the app ends with its window, and what is not made yet
 // would be missing. "Close when done" waits for it here, then closes as ever.
+// With nothing at work it closes without a question, and every scan stays.
 const leave = $("closing-ask");
+const quit = () => window.pywebview?.api?.quit?.();
+const SAVES = 3000;  // ms the window waits at most for a correction made a moment ago to be saved
+async function closeNow() {
+  await Promise.race([Promise.resolve(window.optiscanSave?.()).catch(() => {}), new Promise((ok) => setTimeout(ok, SAVES))]);
+  quit();
+}
 const STOPS = ["load", "prepare", "scan", "calibrate"];  // the jobs a Stop ends (Station.cancel); the others run to their end
 let finishing = false, watch = 0;
 let whenDone = false, asked = "";  // closes when the work is done; what the question is about: "scanner" or "work"
@@ -540,7 +547,7 @@ const WORK = { export: "Frames are being exported.", dust: "Dust is being repair
 const working = (s) => (s.work?.export ? WORK.export : s.work?.dust ? WORK.dust : "");
 function tellWork(s) {
   const on = working(s);
-  if (!on && whenDone) { whenDone = false; leave.close(); askProject(true); return; }
+  if (!on && whenDone) { whenDone = false; leave.close(); closeNow(); return; }
   $("closing-ask-text").textContent = !on ? "It is done." : whenDone ? `${on} OptiScan closes when this is done.`
     : `${on} Closing now leaves ${s.work.export ? "the frames not written yet out" : "the rest of the dust as it is"}.`;
   $("closing-go").textContent = on ? "Close when done" : "Close";
@@ -570,7 +577,7 @@ async function askClosing() {
   if (leave.open) return;
   let s;
   try { s = await scannerNow(); } catch { quit(); return; }  // no server to ask: the app closes, and waits for the scanner as it does
-  if (!s.busy && !working(s)) { askProject(true); return; }
+  if (!s.busy && !working(s)) { await closeNow(); return; }
   asked = s.busy ? "scanner" : "work";
   whenDone = false;
   $("closing-go").hidden = false;

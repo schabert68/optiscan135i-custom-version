@@ -189,6 +189,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_other_models.py` | Pictures of 135i, 8200i and 8300i scans: their levels, frames and infrared |
 | `test_project.py` | Deleting the open project, and what is refused |
 | `test_rawcrop.py` | Full-resolution crops of a pass, also while it is being scanned |
+| `test_remove_object.py` | Remove object: a thing painted over is replaced whole, apart from the dust, and goes with the frame |
 | `test_repair_carried.py` | A repair goes along when frames are added to a film |
 | `test_scanner.py` | The editor's scanner side on a simulated driver and one that notes its calls: order of jobs, frames, eject |
 | `test_server.py` | The HTTP layer: static files, the Host check, size limits, errors, preferences |

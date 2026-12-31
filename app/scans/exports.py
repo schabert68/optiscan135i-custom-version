@@ -67,6 +67,9 @@ def export_options(source: dict) -> dict:
     fit, colour_ = source.get("fit"), source.get("margin_colour", "white")
     if fmt not in ("tiff", "tiff-prophoto", "jpeg", "instagram", "dng") or border not in ("white", "black", "crop"):
         raise ValueError("format: tiff, tiff-prophoto, jpeg, instagram or dng; border: white, black or crop")
+    holds = source.get("holds") or None  # of a DNG: the "developed" picture, or the "scan" as it is (None)
+    if holds not in (None, "developed", "scan"):
+        raise ValueError("holds: developed or scan")
     if fit in ("", None):
         fit = None
     elif fit not in ("crop", "pad", "none"):
@@ -98,7 +101,7 @@ def export_options(source: dict) -> dict:
         optisave = False  # the person's own size goes before the one OptiSave would choose
     else:
         resize = to = None
-    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave, **({"grey": True} if grey else {}),
+    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave, **({"grey": True} if grey else {}), **({"holds": holds} if holds and fmt == "dng" else {}),
             **({"resize": resize, "resize_to": to, **({"paper": paper} if resize == "print" else {})} if resize else {})}
 
 
@@ -241,8 +244,8 @@ class Exports:
             for t in map(self.sized, targets):
                 fmt, into = t["format"], t.get("into")
                 tif = fmt in ("tiff", "tiff-prophoto")
-                job = {"format": fmt, "options": t, "space": None if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",
-                       "folder": into if into is not None else self.dir / "export" / EXPORT_FOLDERS[fmt],
+                job = {"format": fmt, "options": t, "space": ("prophoto" if t.get("holds") == "developed" else None) if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",
+                       "folder": into if into is not None else self.dir / "export" / (EXPORT_FOLDERS[fmt] + ("-finished" if t.get("holds") == "developed" else "")),
                        "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": EXPORT_EXT.get(fmt, "jpg"),
                        "sizes": {n: self.resized(n, t) for n in numbers} if t.get("resize") and fmt not in ("dng", "instagram")
                        else {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
@@ -304,6 +307,9 @@ class Exports:
                                 tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
                                            dots, None, develop.tiff_profile(job["space"]), made, packet)
                             saved(job, scale, (width, height))
+                        elif fmt == "dng":  # developed: linear light, for a raw converter that is told to leave it as it is
+                            light = colour.prophoto_light()
+                            self._dng_file(p, (light[row] for row in words), words.shape, n, s, label, pitch, True, end)
                         elif fmt == "jpeg":
                             develop.save_jpeg(develop.to_8bit(develop.reduced(words, scale) if scale != 1 else words), p, 95, dots, self.scanner_name(), **more)
                         else:
@@ -367,7 +373,7 @@ class Exports:
             except Stopped:
                 self.export_stopped = True
                 written = {self.dir / f for j in jobs for f in j["out"]["files"]}
-                mended = {self.dir / f for j in jobs if j["format"] != "dng" for f in j["out"]["files"]}  # a DNG has no repair in it
+                mended = {self.dir / f for j in jobs if j["space"] for f in j["out"]["files"]}  # the scan as it is has no repair in it
                 for p in begun:  # a file of the frame in work that is whole is kept
                     if p not in written:
                         p.unlink(missing_ok=True)
@@ -400,16 +406,20 @@ class Exports:
         x0, x1, y0, y1 = self.windows[n - 1]
         picture = negative.window(data, x0, x1, y0, y1, self.dpi, False, self.gains)
         words = np.ascontiguousarray(develop.orient(np.clip(np.round(picture), 0, 65535).astype("<u2"), self.mirror, s["rotation"]))
-        with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1024)[0])) as small:
+        self._dng_file(path, words, words.shape, n, s, label, develop.pitch_dpi(self.dpi, data.shape[1]), False)
+
+    def _dng_file(self, path: Path, rows, shape, n: int, s: dict, label, pitch: int, developed: bool, end: dict | None = None) -> None:
+        """The file itself. `rows`: 16-bit rows as they are to be seen: the samples of the scan, or `developed` the finished picture (detail
+        work and dust repair in it, straightened and cut as `end` says) in linear ProPhoto RGB."""
+        with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1024, end=end)[0])) as small:
             small = small.convert("RGB")
             preview = (*small.size, small.tobytes())
         notes = json.dumps({"program": "OptiScan 135i", "notes": 1, "scan": self.dir.name, "frame": label,
-                            "picture": "the scanner's samples, linear: a positive film as scanned" if self.positive else "the scanner's samples, linear: a negative as scanned, not developed",
-                            "dpi": develop.pitch_dpi(self.dpi, data.shape[1]), "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
+                            "picture": "developed, linear ProPhoto RGB" if developed else "the scanner's samples, linear: a positive film as scanned" if self.positive else "the scanner's samples, linear: a negative as scanned, not developed",
+                            "dpi": pitch, "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
                            default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
-        height, width = words.shape[:2]
-        dng.write(path, width, height, (row.tobytes() for row in words), develop.pitch_dpi(self.dpi, data.shape[1]), preview, notes,
-                  self.scanner_name())
+        height, width = shape[:2]
+        dng.write(path, width, height, (np.ascontiguousarray(row).tobytes() for row in rows), pitch, preview, notes, self.scanner_name(), developed=developed)
 
     def scanner_name(self) -> str:
         """The scanner a file names as the one that made it: an 8200i Ai and an SE answer alike."""

@@ -3,6 +3,19 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.3.0
+
+All from NordicLab's OptiScan 135 0.4.0, fitted into this version.
+
+- **Dust: Remove object** takes a large thing out of the picture, a wire or a stain: paint over it or draw a line round it, then Remove.
+  The place is filled from what lies round it, with the grain of the film.
+- **Dust: Repair this piece** (P) repairs only the piece on the screen; the marks elsewhere wait. The arrow keys go from piece to piece, up and down too.
+- **Dust: Erase is called Erase mark**, and says that it rubs out marks, not the picture. The Area brush is gone: a piece looked through in Mark counts as checked.
+- **A finished DNG.** Export › DNG › Finished holds the picture as you see it, dust repaired, for Lightroom and Camera Raw. Raw scan is as before.
+- **Closing the window never deletes a scan** and asks nothing when nothing is at work. Delete project… in Export is the only way to delete one.
+
+The folders of a scan stay as they were, so earlier versions find the dust marks. Marks of a scan opened in OptiScan 135 0.4.0 are found too.
+
 ## OptiScan 135i 1.2.2
 
 - **Black and white TIFFs are a third of the size.** They had the same picture three times, as red, green and blue; now they are grey, 16 bit

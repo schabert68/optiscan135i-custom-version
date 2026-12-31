@@ -164,8 +164,8 @@ def check(window) -> None:
 
 class Closing:
     """The questions when the window is closed, asked in the page (export.js, window.optiscanClosing). While the scanner
-    works: stop it and close? The page answers by calling Api.finish. With a scan open: "Delete the project?", and the
-    page says its answer by calling Api.quit."""
+    works: stop it and close? The page answers by calling Api.finish. With only a scan open nothing is asked: the page saves
+    the corrections made a moment ago and calls Api.quit."""
 
     allowed = False  # the page has answered (or there is nothing to ask): the window may close
     finishing = False  # the scanner is being brought to rest, and the window closes after that (finish)
@@ -425,7 +425,7 @@ def main() -> int:
         pass
     httpd.shutdown()
     # The window is gone and nothing is left to do. A thread of the webview that answered a call of the page (Api.quit
-    # after "Delete the project?") can wait for the closed window for ever, and the interpreter would wait for it.
+    # from the page) can wait for the closed window for ever, and the interpreter would wait for it.
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(0)

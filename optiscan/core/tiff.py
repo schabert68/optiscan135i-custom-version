@@ -7,7 +7,7 @@ import struct
 from . import atomic
 
 _ASCII, _SHORT, _LONG, _RATIONAL, _UNDEFINED = 2, 3, 4, 5, 7
-ICC_PROFILE = 34675
+DESCRIPTION, ICC_PROFILE = 0x010E, 34675
 XMP = 700
 
 

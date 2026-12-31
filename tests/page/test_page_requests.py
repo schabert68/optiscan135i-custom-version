@@ -46,7 +46,7 @@ const footer = () => [$("saved").textContent, $("saved").classes.has("failed")];
 """
 REPAIR = """
 const get = async () => { const a = answers.shift(); if (a === null) throw new Error("no answer"); return a; };
-let frame = 1, marks = [1], note = "", mended = [], mendedOf = 0, mendedMarks = new Set(), job = null, locked = null, stop = null, showed = 0;
+let frame = 1, marks = [1], note = "", mended = [], mendedOf = 0, mendedMarks = new Set(), fresh = false, job = null, locked = null, stop = null, showed = 0;
 globalThis.setInterval = () => 0; globalThis.clearInterval = () => {};
 const lock = (v) => { locked = v; }, stoppable = (v) => { stop = v; }, draw = () => {}, tick = draw, refresh = async () => {}, summary = () => "done";
 const shown = async () => { showed++; throw new Error("no answer"); };
@@ -144,10 +144,57 @@ job = begun; const done = follow(1); await after(5000); await done;
 console.log(JSON.stringify([locked, showed, note]));""")
         self.assertEqual(got, [False, 1, "The frame is repaired, but its picture did not come: open the frame again."])
 
+    def test_the_view_stays_as_the_person_has_it(self):
+        """Whole and Mark show the repaired frame where they stand, its marks out of the way; a view that is chosen is as ever."""
+        got = run(self, CLOCK, """
+const API = "/api/dust/", app = {}, old = {}, late = {}, picture = "developed", moves = [];
+let opening = 1, sending = null, frame = 1, note = "", marks = [old], mended = [1], mendedMarks = new Set([old]), review = [], repaired = null, repairedInfo = null, repairedOf = null, removed = new Set(), mode = "", fresh = false, ti = 2, aDown = false, hDown = false;
+const get = async () => ({ review: [], repaired: { current: true } }), load = async () => "repaired", draw = () => {}, show = draw, fit = () => moves.push("fit"), showPiece = () => moves.push("piece");
+const pieces = () => [], marked = () => false, verdict = marked, checked = [];
+const seen = () => { const stroke = null, shown = picture, pieced = [], done = marked; """ + "\n".join([part("dust.html", "  const after = ", ", pieced = "), ";", part("dust.html", "  const seen = marks", "\n  if (seen.length)")]) + """
+  return [after ? "repaired" : shown, seen.length]; };
+""", part("dust.html", "function setMode(m)", "\nfunction go(d)"), part("dust.html", "const takenOut =", "\n// What became"), part("dust.html", "const inRepair =", "\n"), """
+const out = {};
+for (const m of ["whole", "mark", "check"]) {
+  mode = m; fresh = false; repaired = null; marks = [old]; moves.length = 0;
+  await shown(1); marks = [old, late];  // and one more speck marked after it
+  out[m] = [mode, ti, moves.length, ...seen()];
+}
+mode = "whole"; await shown(1); setMode("whole"); out.chosen = [mode, ...seen()];
+console.log(JSON.stringify(out));""")
+        self.assertEqual(got, {"whole": ["whole", 2, 0, "repaired", 1], "mark": ["mark", 2, 0, "repaired", 1], "check": ["check", 2, 0, "repaired", 1],
+                               "chosen": ["whole", "developed", 2]})
+
+    def test_a_large_thing_is_drawn_round_and_taken_out_in_one_step(self):
+        """A line that comes back to its start goes round a thing. However many strokes a thing took, Undo brings it back at once, and the dust marked between them stays."""
+        got = run(self, """
+const devicePixelRatio = 1, zoom = 0.2, draw = () => {}, save = draw;
+let marks = [], checked = [], review = [], repairedOf = null, removed = new Set(), note = "said", history = [], undone = [];
+const line = (r, ...points) => ({ kind: "object", r, points });
+""", part("dust.html", "function closed(m)", "\nfunction rub(p)"), part("dust.html", "function inside(p, x, y)", "\nfunction near("),
+                  part("dust.html", "function undo()", "\nfunction redo()"), part("dust.html", "const inRepair =", "\nlet said"), part("dust.html", "function asOne()", "\nfunction remove()"), """
+const round = Array.from({ length: 41 }, (_, i) => [1000 + 400 * Math.cos(i / 20 * Math.PI), 1000 + 400 * Math.sin(i / 20 * Math.PI)]);
+const said = [closed(line(20, ...round)), closed(line(20, ...round.slice(0, 30))), closed(line(20, [5, 5])), closed(line(20, [0, 0], [30, 0], [0, 0])), inside(round, 1000, 1000), inside(round, 1500, 1000)];
+const add = (m) => { history.push([marks, checked, review]); marks = marks.concat([m]); };
+const speck = { kind: "dust", r: 6, points: [[1, 1]] }, before = { kind: "dust", r: 6, points: [[2, 2]] };
+add(before); add(line(20, [10, 10], [90, 10])); add(speck); add(line(20, [10, 40], [90, 40]));
+asOne(); undo(); said.push(marks.map((m) => m.kind), marks[1] === speck);
+undo(); undo(); said.push(marks.length, note);
+// one speck rubbed out and another made between two strokes: as many marks as before, and not the same
+history = []; marks = []; add(before); add(line(20, [10, 10], [90, 10]));
+history.push([marks, checked, review]); marks = [marks[1], speck]; add(line(20, [10, 40], [90, 40]));
+asOne(); undo(); said.push(marks.length == 1 && marks[0] === speck); undo(); said.push(marks.length == 1 && marks[0] === before);
+// a thing taken out stays out when a speck is marked after it and the repair is not of the marks of now any more
+const thing = line(20, [1, 1]), other = line(20, [5, 5]); removed = new Set([thing]);
+said.push([thing, other, speck].map(isRemoved), [thing, other, speck].map(toRemove));
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [True, False, False, False, True, False, ["dust", "dust"], True, 0, "", True, True, [True, False, False], [False, True, False]])
+
     def test_redo_from_infrared_does_too(self):
         text = (STATIC / "dust.html").read_text(encoding="utf-8")
         loop = re.search(r"async function redoInfrared\(\).*?lock\(false\);", text, re.S)[0]
         self.assertIn("get('repair').catch(() => job); if (now.running !== undefined) job = now;", loop)
+
 
 
 if __name__ == "__main__":

@@ -4,10 +4,10 @@ the same repair into the files it writes.
 
 The frames are developed as the editor exports them now (the saved settings of
 the scan with their detail work, mirrored and turned the same way) and kept in
-<scan>/dust-marks/: frame-N.npy (16 bit), frame-N.jpg for the page, and
+<scan>/dust-marks/ (`folder_of`): frame-N.npy (16 bit), frame-N.jpg for the page, and
 frame-N.json with the key of what the frame was developed from
 (openscan.Scan.frame_key); with another key the frame is developed again.
-Everything marked goes to <scan>/dust-marks/marks.json after every change:
+Everything marked goes to marks.json there after every change:
 
     {"frames": {"1": {"size": [w, h], "mirror": true, "rotation": 0, "window": [x0, x1, y0, y1],
                       "marks": [{"kind": "dust", "r": 6, "points": [[x, y], ...]}],  # one found from infrared also "ir": true
@@ -18,7 +18,10 @@ Everything marked goes to <scan>/dust-marks/marks.json after every change:
      "aside": [{"frame": 1, ...}]}
 
 in pixels of the exported frame; a mark is a dot (one point) or a stroke, `r`
-is half its width. A checked area is a box in which everything was marked.
+is half its width. "checked" are the pieces of the frame that were looked through in Mark.
+
+A mark of "kind": "object" is no dust but a large thing or fault to be taken out ("Remove object"), with "loop": true when its
+points are a line drawn round it. All of it is replaced, after the dust (`take_out`), and the infrared never touches it.
 
 The marks belong to the frame as it was when they were made: its size, the
 side of the film, its turn and its window in the pass. Turned or seen from the
@@ -116,7 +119,7 @@ from optiscan.core import atomic, tiff
 from optiscan.film import frames
 from optiscan.picture import develop, infrared, negative, threads
 
-KINDS = {"dust": 255, "scratch": 128}
+KINDS = {"dust": 255, "scratch": 128, "object": 64}  # "object": a large thing to be taken out ("Remove object"), no dust: `take_out`
 # The models: local/models in the repository; in the Mac application packaging/macos/build.sh puts them in its
 # "models" (sys._MEIPASS: the application's own files).
 MODELS = Path(getattr(sys, "_MEIPASS", "")) / "models" if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[2] / "local" / "models"
@@ -131,6 +134,7 @@ SHARE = 0.3       # ... and of the most any pixel under that mark differs
 DAMAGE = 4        # times what the film around differs (95 of 100 pixels): from there a dark place under an infrared mark is a damage
 REPAIR = 3        # the version of the repair: another number, and the kept patches are made again
 INFRARED = 2      # ... and of what is taken under an infrared mark: only the patches of frames with such marks are made again
+OBJECT = 1        # ... and of how an object is taken out: only the patches of frames with one are made again
 GEOMETRY = ("size", "mirror", "rotation", "window")  # of a frame, in its record: what the places of its marks hang on
 DEVELOPING = 2    # frames developed at a time: the one wanted now beside one that was begun for a frame left since
 FILLS = 2         # the version of fills-N.npz
@@ -484,6 +488,9 @@ def brushed(m: dict, x0: int, y0: int, w: int, h: int) -> np.ndarray:
     picture = Image.new("L", (w, h), 0)
     draw = ImageDraw.Draw(picture)
     r, points = m["r"], [(x - x0, y - y0) for x, y in m["points"]]
+    if m.get("loop") and len(points) > 2:  # a line drawn round an object: closed, and all that is inside
+        points.append(points[0])
+        draw.polygon(points, fill=255)
     if len(points) > 1:
         draw.line(points, fill=255, width=max(1, round(2 * r)))
     for x, y in points:
@@ -587,7 +594,9 @@ _lama = None  # the session of the model, one for the process
 _lama_chip = None  # whether it was loaded for the graphics chip or, by the person's choice, for the processor
 _lama_used = 0.0  # when it was last asked (time.monotonic)
 LAMA_RESTS = 600  # seconds without a repair after which the model is let go: it takes 1 GB, and 2.5 s to load again
-LAMA_WAITS = 20   # ... when memory is short
+LAMA_WAITS = 20   # ... when memory is short, or an export has ended since
+_lama_done = False  # an export has ended since it was last asked (lama_done)
+PIECES_REST = 60  # seconds after a repair for which the pictures of its pieces are kept for the page
 _lama_lock = threading.Lock()
 DIRECTML = "DmlExecutionProvider"  # the graphics chip on Windows, with the package onnxruntime-directml
 _directml_lock = threading.Lock()  # it takes one run at a time, and two folders may be repaired at once
@@ -665,7 +674,7 @@ def without_directml(failed):
 def lama():
     """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call and
     stays for the next repairs (let_lama_go), unless the graphics chip was switched on or off since. NotRepaired when the model or onnxruntime is not there."""
-    global _lama, _lama_chip, _lama_used
+    global _lama, _lama_chip, _lama_used, _lama_done
     graphics = graphics_chosen()
     with _lama_lock:
         if _lama is not None and _lama_chip not in (None, graphics):
@@ -683,7 +692,7 @@ def lama():
             except Exception as e:
                 raise NotRepaired(f"the model at {path} cannot be loaded: {e}") from None
         session = _lama
-        _lama_used = time.monotonic()
+        _lama_used, _lama_done = time.monotonic(), False
 
     def fill(tile: np.ndarray, hidden: np.ndarray) -> np.ndarray:
         global _lama_used
@@ -730,12 +739,27 @@ def pieces(mask: np.ndarray):
         yield y0, x0, now, count
 
 
+def lama_done() -> None:
+    """An export has ended: the frames are out, and the model does not stay for as long as between two repairs."""
+    global _lama_done
+    _lama_done = True
+
+
+def let_pieces_go() -> bool:
+    """The pictures of the pieces of a repair that ended PIECES_REST seconds ago; whether there were any."""
+    with _open_lock:
+        rested = [m for m in (_open or {}).values() if m.shared["crops"] and not m.job["running"] and time.monotonic() - m.job["at"] > PIECES_REST]
+    for m in rested:
+        m.shared["crops"] = {}
+    return bool(rested)
+
+
 def let_lama_go(short: bool = False) -> bool:
-    """The model taken out of memory when no repair has asked it for LAMA_RESTS seconds, or LAMA_WAITS while memory is `short`;
-    whether it was. The next repair loads it again."""
+    """The model taken out of memory when no repair has asked it for LAMA_RESTS seconds, or LAMA_WAITS while memory is `short`
+    and after an export; whether it was. The next repair loads it again."""
     global _lama
     with _lama_lock:
-        if _lama is None or time.monotonic() - _lama_used < (LAMA_WAITS if short else LAMA_RESTS):
+        if _lama is None or time.monotonic() - _lama_used < (LAMA_WAITS if short or _lama_done else LAMA_RESTS):
             return False
         _lama = None
         return True
@@ -801,6 +825,13 @@ def in_turn(fill, jobs, ahead: int):
                     got.cancel()
 
 
+def folder_of(scan: Path) -> Path:
+    """Where the marks of a scan lie: <scan>/dust-marks; of a scan that NordicLab's OptiScan 135 0.4.0 or later has opened,
+    where that program has put them."""
+    here, theirs = Path(scan) / "dust-marks", Path(scan) / "OptiScan data" / "dust-marks"
+    return theirs if not here.exists() and theirs.exists() else here
+
+
 def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progress=None, piece=None, positive: bool = False, ahead: int = 0) -> np.ndarray:
     """Replaces in place, in a float32 sRGB picture 0..1 (H, W, 3), what stands out under the marks; returns the
     mask of what was replaced. The places on even film are filled without the model (fill_even). For the others
@@ -814,17 +845,23 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
     of small places put together (together()) it is called once for each of them, with the same k.
     `ahead`: how many pieces the fill may be given before they are needed (in_turn): the same picture sooner, for a fill
     that does not look at the hidden pixels, which may still be the dust then where they would be filled already.
-    `positive`: the film is a slide (defects). NotRepaired for a frame smaller than a piece."""
+    `positive`: the film is a slide (defects). NotRepaired for a frame smaller than a piece.
+    The marks of objects ("object") come after all the others, on the repaired picture, so that no speck is sown into what
+    fills them: each is a piece of its own to `piece` and to `progress`."""
     side = SIDE
     h, w = picture.shape[:2]
     if h < side or w < side:
         raise NotRepaired(f"the frame is {w} x {h} pixels, smaller than the piece of {side} the model takes")
-    mask = defects(picture, marks, positive)
-    total = int(mask.sum())
+    things, spots = objects_of([m for m in marks if m.get("object")], (h, w))
+    if things.mean() > 1 / 3:
+        raise NotRepaired("more than a third of the frame is painted over to be removed: too much to fill from the rest")
+    mask = defects(picture, [m for m in marks if not m.get("object")], positive)
+    later = sum(len(ys) for ys, _ in spots)  # pixels of the objects, filled after everything else
+    total = int(mask.sum()) + later
     rng = np.random.default_rng(seed)
     rest, even = fill_even(picture, mask, seed) if EVEN > 0 else (mask, None)  # what is left for the model
     lots, large = together(rest)
-    of = len(lots) + sum(1 for _ in pieces(large)) if piece else 0
+    of = len(lots) + sum(1 for _ in pieces(large)) + len(spots) if piece else 0
     if piece:
         piece(0, of, None, None)
 
@@ -850,7 +887,7 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
         return [[x0 + int(xs[0]), y0 + int(ys[0]), x0 + int(xs[-1]) + 1, y0 + int(ys[-1]) + 1]]
 
     def jobs():
-        waiting = int(rest.sum())  # pixels still to be filled after a job
+        waiting = int(rest.sum()) + later  # pixels still to be filled after a job
         if even:
             yield None, None, lambda _: even(), waiting
         for lot in lots:
@@ -859,7 +896,7 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
             yield sheet, hidden, functools.partial(lot_in, lot, squares), waiting
         for y0, x0, now, left in pieces(large):
             here = (slice(y0, y0 + side), slice(x0, x0 + side))
-            yield picture[here], mask[here], functools.partial(piece_in, here, now), left
+            yield picture[here], mask[here], functools.partial(piece_in, here, now), left + later
 
     k = 0
     with contextlib.closing(in_turn(fill, jobs(), ahead)) as done:
@@ -872,14 +909,173 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
             k += 1
             for box in boxes if piece else ():
                 piece(k, of, box, picture[box[1]:box[3], box[0]:box[2]])
+
+    def go_on():  # between two pieces of one object: Stop is heard there too
+        if progress:
+            progress(total - later, total)
+
+    for ys, xs in spots:
+        box = (int(ys.min()), int(ys.max()) + 1, int(xs.min()), int(xs.max()) + 1)
+        brush = np.zeros((box[1] - box[0], box[3] - box[2]), dtype=bool)
+        brush[ys - box[0], xs - box[2]] = True
+        (y0, y1, x0, x1), put = take_out(picture, brush, things, box, fill, seed, go_on)
+        mask[y0:y1, x0:x1] |= put
+        things[ys, xs] = False
+        later -= len(ys)
+        k += 1
+        if progress:
+            progress(total - later, total)
+        if piece:
+            piece(k, of, [x0, y0, x1, y1], picture[y0:y1, x0:x1])
     return mask
+
+
+# ---- a large thing taken out ("Remove object") ----
+# What is painted is replaced whole: nothing is asked of what stands out in it (defects). The model sees SIDE pixels and leaves mud or the edges of
+# its pieces in a hole wider than about a quarter of them, so the place is filled in a reduced picture, at the least by 2, and what the
+# reduction took (the grain, the fine detail) is laid back from the clear film round it. Tried 2026-12-30 on four frames of another scanner
+# (a Frontier SP-500) with holes of 220 to 3200 pixels, not yet on those of an OpticFilm.
+def resized(a: np.ndarray, w: int, h: int, how=Image.BOX, box=None) -> np.ndarray:
+    """A float32 picture (H, W, C) in another size, a channel at a time; `box` (x0, y0, x1, y1): of that part of it only."""
+    return np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(a[..., c])).resize((w, h), how, box)) for c in range(a.shape[2])], -1)
+
+
+def thickness(m: np.ndarray) -> int:
+    """The side of the largest square that lies in the mask."""
+    c = np.pad(np.cumsum(np.cumsum(m, 0, dtype=np.int32), 1), ((1, 0), (1, 0)))
+    lo, hi = 1, min(m.shape)
+    while lo < hi:
+        k = (lo + hi + 1) // 2
+        lo, hi = (k, hi) if ((c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) == k * k).any() else (lo, k - 1)
+    return lo
+
+
+def levelled(film: np.ndarray, got: np.ndarray, hidden: np.ndarray, most: float = 0.02) -> np.ndarray:
+    """What the model gave for the hidden pixels, brought to the level of the film at their rim: on a clear sky it is off by one to three levels of
+    255, which shows the shape of the hole. The step is measured in cells of 8 pixels and spread as a membrane; one that is more than twice `most` is an
+    edge of the picture, not an error, and left."""
+    c, (h, w) = 8, hidden.shape
+    rows, cols, inside = h // c, w // c, hidden[..., None]
+    cells = lambda v: v[:rows * c, :cols * c].reshape(rows, c, cols, c, -1).mean((1, 3))  # noqa: E731
+    mean = lambda a, share: soft3(cells(a), 2) / np.maximum(soft3(share, 2), 1e-6)  # noqa: E731
+    n = cells(inside.astype(np.float32))
+    hole = n[..., 0] > 0
+    step = mean(np.where(inside, 0, film), 1 - n) - mean(np.where(inside, got, 0), n)
+    step = np.where(np.abs(step).max(-1, keepdims=True) > 2 * most, 0, np.clip(step, -most, most))
+    rim = (count(hole, 1) > 0) & ~hole
+    tile = np.where(rim[..., None], step, 0).astype(np.float32)
+    spread = membrane(tile, hole) if hole.any() else None
+    if spread is None:
+        return got
+    tile[hole] = spread
+    return np.where(inside, got + resized(tile, w, h, Image.BILINEAR), got)
+
+
+def filled_small(small: np.ndarray, hidden: np.ndarray, fill, go_on) -> np.ndarray:
+    """The reduced picture with its hidden pixels filled, piece by piece; each piece sees what those before it gave."""
+    h, w = hidden.shape
+    pad = ((0, max(0, SIDE - h)), (0, max(0, SIDE - w)))  # narrower than a piece: mirrored, the hole too, or the thing itself would stand in the mirror
+    out, left = np.pad(small, (*pad, (0, 0)), mode="symmetric"), np.pad(hidden, pad, mode="symmetric")
+    for y0, x0, now, _ in list(pieces(left)):
+        here = (slice(y0, y0 + SIDE), slice(x0, x0 + SIDE))
+        hid = left[here].copy()
+        got = levelled(out[here], fill(np.where(hid[..., None], 0, out[here]).astype(np.float32), hid), hid)
+        out[here] = np.where(now[..., None], got, out[here])
+        left[here] &= ~now
+        go_on()
+    return out[:h, :w]
+
+
+def detail(film: np.ndarray, low: np.ndarray, hidden: np.ndarray, rng) -> np.ndarray:
+    """What the reduced picture `low` lacks in the hidden pixels, taken from the clear film in blocks of 32 pixels that overlap by half: for each the
+    detail of a place whose reduced picture is much like its own, one of the four most alike among 6000. So the grain is the film's own."""
+    b, q, few = 32, 4, 4
+    h, w = hidden.shape
+    lack = film - low
+    c = np.pad(np.cumsum(np.cumsum(hidden, 0, dtype=np.int32), 1), ((1, 0), (1, 0)))
+    held = lambda y, x: c[y + b, x + b] - c[y, x + b] - c[y + b, x] + c[y, x]  # noqa: E731
+    grid = lambda n: np.unique(np.append(np.arange(0, n - b + 1, b // 2), n - b))  # noqa: E731
+    ty, tx = (v.ravel() for v in np.meshgrid(grid(h), grid(w), indexing="ij"))
+    wanted = held(ty, tx) > 0
+    ty, tx = ty[wanted], tx[wanted]
+    sy, sx = rng.integers(0, h - b + 1, 60000), rng.integers(0, w - b + 1, 60000)
+    clear = held(sy, sx) == 0
+    sy, sx = sy[clear][:6000], sx[clear][:6000]
+    if len(sy) < few:  # no clear film near: the fill alone
+        return np.zeros_like(film)
+    blocks = np.stack([lack[y:y + b, x:x + b] for y, x in zip(sy, sx)])
+    grey = np.abs(blocks.mean(-1)).reshape(len(sy), -1)
+    clean = grey.max(1) <= 7 * np.sqrt((grey ** 2).mean(1))  # a speck of dust is no detail to be sown over the place
+    if clean.sum() >= few:
+        sy, sx, blocks = sy[clean], sx[clean], blocks[clean]
+    small, at = resized(low, w // q, h // q), np.arange(b // q)
+    seen = lambda y, x: small[np.minimum((y // q)[:, None, None] + at[:, None], h // q - 1),  # noqa: E731
+                              np.minimum((x // q)[:, None, None] + at, w // q - 1)].reshape(len(y), -1)
+    want, have, pick = seen(ty, tx), seen(sy, sx), []
+    power = (have ** 2).sum(1)
+    for i in range(0, len(ty), 512):
+        near = np.argpartition(power - 2 * want[i:i + 512] @ have.T, few - 1, axis=1)[:, :few]
+        pick.append(near[np.arange(len(near)), rng.integers(0, few, len(near))])
+    window = np.sin(np.pi * (np.arange(b) + 0.5) / b)
+    window = np.outer(window, window).astype(np.float32)[..., None]
+    out, total = np.zeros_like(film), np.zeros((h, w, 1), np.float32)
+    for y, x, k in zip(ty, tx, np.concatenate(pick)):
+        out[y:y + b, x:x + b] += blocks[k] * window
+        total[y:y + b, x:x + b] += window ** 2
+    out /= np.sqrt(np.maximum(total, 1e-6))  # as strong as the film's: blocks that are not alike add up by their squares
+    return out
+
+
+def take_out(picture: np.ndarray, brush: np.ndarray, waiting: np.ndarray, box: tuple, fill, seed: int, go_on=lambda: None) -> tuple:
+    """Fills one object in place, in a float32 picture 0..1: `brush`, its pixels in `box` (y0, y1, x0, x1); `waiting`: all the objects of the frame
+    not filled yet, this one with them (no fill is to be made of another of them). Returns the box and the mask of what was replaced: the brush and a narrow rim, over which the fill runs into the film."""
+    H, W = waiting.shape
+    y0, y1, x0, x1 = box
+    thick = thickness(brush)
+    # reduced so far that the hole is a quarter of a piece across, or the whole of it lies in one piece
+    f = max(2.0, min(max(brush.shape) / (SIDE * 5 / 8), thick / (SIDE / 4)))
+    rim = int(np.ceil(2 * f)) + 2
+    a = int(SIDE / 2 * f) + rim  # the film round it that the model sees
+    a0, a1, b0, b1 = max(0, y0 - a), min(H, y1 + a), max(0, x0 - a), min(W, x1 + a)
+    wide = count(waiting[a0:a1, b0:b1], rim) > 0
+    h, w = wide.shape
+    sh, sw = max(8, round(h / f)), max(8, round(w / f))
+    hidden = resized(wide[..., None].astype(np.float32), sw, sh)[..., 0] > 0  # hidden whole where any of it is
+    small = filled_small(resized(picture[a0:a1, b0:b1], sw, sh), hidden, fill, go_on)
+    # at full size, of the place and the clear film near it only
+    g = min(max(SIDE // 2, thick), SIDE)
+    c0, c1, d0, d1 = max(a0, y0 - g), min(a1, y1 + g), max(b0, x0 - g), min(b1, x1 + g)
+    here = (slice(c0, c1), slice(d0, d1))
+    part = (slice(c0 - a0, c1 - a0), slice(d0 - b0, d1 - b0))
+    low = resized(small, d1 - d0, c1 - c0, Image.BICUBIC, ((d0 - b0) * sw / w, (c0 - a0) * sh / h, (d1 - b0) * sw / w, (c1 - a0) * sh / h))
+    own = np.zeros(low.shape[:2], dtype=bool)
+    own[y0 - c0:y1 - c0, x0 - d0:x1 - d0] = brush
+    low += detail(picture[here], low, wide[part], np.random.default_rng([seed, y0, x0]))
+    share = np.clip(2 * blur(own.astype(np.float32), rim // 2), 0, 1)
+    share[own] = 1
+    mask = share > 0
+    share = share[mask][:, None]
+    picture[here][mask] = picture[here][mask] * (1 - share) + low[mask] * share
+    return (c0, c1, d0, d1), mask
+
+
+def objects_of(marks: list, shape: tuple) -> tuple:
+    """What the marks of objects cover in a frame of `shape` (H, W), and its connected places, each as (lines, pixels): strokes that touch are one object."""
+    mask = np.zeros(shape, dtype=bool)
+    for m in marks:
+        xs, ys, r = [p[0] for p in m["points"]], [p[1] for p in m["points"]], int(m["r"]) + 2
+        x0, x1 = max(0, int(min(xs)) - r), min(shape[1], int(max(xs)) + r + 1)
+        y0, y1 = max(0, int(min(ys)) - r), min(shape[0], int(max(ys)) + r + 1)
+        if x1 > x0 and y1 > y0:
+            mask[y0:y1, x0:x1] |= brushed(m, x0, y0, x1 - x0, y1 - y0)
+    return mask, places(mask)
 
 
 def infrared_marks(shapes: list, window, dpi: int, width: int, mirror: bool, rotation: int) -> list:
     """Defects found in the infrared of a frame window (infrared.shapes: points as [pixel, line] from the window's
     first pixel and line) as marks of the frame as it is exported: mirrored, turned, in its pixels. One point: a
-    Dust dot. A line of points: a Scratch stroke (the brush of the page along a hair). A checked Area is not made:
-    it says that a person looked at everything inside, which nobody did."""
+    Dust dot. A line of points: a Scratch stroke (the brush of the page along a hair). No piece is called looked
+    through ("checked"): nobody did."""
     across, along = frames.picture_steps(dpi, width)
     shape = develop.frame_size(window, dpi, width)
     out = []
@@ -915,6 +1111,20 @@ def searched_in(entry: dict) -> list:
     return out
 
 
+def named(m: dict) -> str:
+    """A short name of a mark as the repair takes it (Marks.to_repair): the record of a repair says by it which marks it was made of."""
+    return hashlib.sha1(json.dumps([m["r"], m["points"], bool(m.get("ir")), bool(m.get("object")), bool(m.get("loop"))]).encode()).hexdigest()[:12]
+
+
+def reaches(m: dict, box) -> bool:
+    """Whether mark `m` reaches into `box` [x0, y0, x1, y1], as the Dust page counts it to a piece (touches in dust.html)."""
+    (x0, y0, x1, y1), r = box, m["r"]
+    if m.get("loop"):  # what lies inside the line counts too
+        xs, ys = zip(*m["points"])
+        return min(xs) < x1 and max(xs) > x0 and min(ys) < y1 and max(ys) > y0
+    return any(x0 - r < x < x1 + r and y0 - r < y < y1 + r for x, y in m["points"])
+
+
 def parted(points: list, within) -> tuple[list, list]:
     """A stroke (points [x, y]) cut where it leaves a region: (the runs in it, the runs out of it), `within(x, y)` says which.
     A stroke that lies on one side whole comes back as it is; one that crosses gets points close enough to be cut at."""
@@ -936,6 +1146,15 @@ def parted(points: list, within) -> tuple[list, list]:
     return runs[True], runs[False]
 
 
+def shared(m: dict, within) -> tuple[list, list]:
+    """The points of a mark as `parted` gives them. An object is never cut: a piece of the line round it would mean another place. It goes
+    whole to the side its middle lies on."""
+    if m.get("kind") != "object":
+        return parted(m["points"], within)
+    xs, ys = [p[0] for p in m["points"]], [p[1] for p in m["points"]]
+    return ([m["points"]], []) if within((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2) else ([], [m["points"]])
+
+
 IDLE = {"step": "", "pieces": 0, "of": 0, "boxes": [], "at": 0.0, "piece_s": None}  # of a job that has not said more yet
 ALONE = {"queue": [], "turn": 0, "repaired": [], "empty": [], "failed": []}  # of a job of one frame; of all frames: see the module's docstring
 
@@ -947,8 +1166,6 @@ class Marks:
         what a repair that still runs on the earlier scan saves is the record the page works on."""
         self.scan = scan
         self.dir = scan.dir
-        self.out = self.dir / "dust-marks"
-        self.file = self.out / "marks.json"
         self.fill = None  # the fill of the repair; None: the LaMa model (lama())
         self.remember = None  # whether what the fill gave is kept for the next repair (fills-N.npz); None: for the model only
         self.redone: dict = {}  # frame -> (its geometry, the marks) of the last "Redo from infrared", for the page to fetch
@@ -964,7 +1181,7 @@ class Marks:
         # held in this order when more than one is: mending, making(n), lock (the module's docstring says what each is for)
         self.lock, self.makings, self.mending = threading.Lock(), {}, threading.Lock()
         self.rooms = threading.BoundedSemaphore(DEVELOPING)
-        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, **IDLE, **ALONE}  # never another dict: shared
+        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, "box": None, **IDLE, **ALONE}  # never another dict: shared
         # of the folder: the Marks of the scan made last (a scan keeps its own Marks itself, marks_of), the frame the page
         # asked for last (`want`) and what the pieces of the running repair put in (`crops`: piece -> PNG)
         self.shared = {"latest": self, "wanted": None, "crops": {}}
@@ -983,6 +1200,14 @@ class Marks:
                 pass
             self.data = {"frames": {}}
         self.rehome()
+
+    @property
+    def out(self) -> Path:
+        return folder_of(self.dir)  # asked for each time, as Scan.cache
+
+    @property
+    def file(self) -> Path:
+        return self.out / "marks.json"
 
     def rehome(self) -> None:
         """Marks follow their frame. After a frame was taken out or put in on the Cut table the frames that were
@@ -1038,7 +1263,7 @@ class Marks:
             return
         anew, now = e.pop("rescanned"), {k: e[k] for k in GEOMETRY}
         old = lambda x, y: any(self.lies_in(x, y, now, w) for w in anew)  # noqa: E731
-        e["marks"] = [{**m, "points": run} for m in e.get("marks", []) for run in parted(m["points"], old)[1]]
+        e["marks"] = [{**m, "points": run} for m in e.get("marks", []) for run in shared(m, old)[1]]
         if "checked" in e:
             e["checked"] = [b for b in e["checked"] if not old((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)]
 
@@ -1081,7 +1306,7 @@ class Marks:
                 entry = out.setdefault(n, {**now, "marks": []})
                 stay = []
                 for m in marks:
-                    here, there = parted(m["points"], within)
+                    here, there = shared(m, within)
                     entry["marks"] += [{**m, "points": [[round(a, 1) for a in point(x, y)] for x, y in run]} for run in here]
                     stay += [{**m, "points": [[round(a, 1) for a in p] for p in run]} for run in there]
                 marks = stay
@@ -1160,7 +1385,7 @@ class Marks:
         key = self.scan.frame_key(n, s)
         path, about = self.out / f"frame-{n}.npy", self.out / f"frame-{n}.json"
         with self.making(n):
-            self.out.mkdir(exist_ok=True)
+            self.out.mkdir(parents=True, exist_ok=True)
             words = None
             if self.kept_key(n) == key:
                 try:
@@ -1202,7 +1427,8 @@ class Marks:
             was = None  # the file is let go before it is removed
             if not same:
                 return
-            marks = self.to_repair(n)
+            made_of = (self.entry(n).get("repaired") or {}).get("each")
+            marks = [m for m in self.to_repair(n) if made_of is None or named(m) in made_of]  # some of them: a repair piece by piece
             sign = lambda frame: self.signed(frame, marks)  # noqa: E731
             with np.load(files[2]) as kept:
                 if str(kept["key"]) != sign(old):
@@ -1249,7 +1475,7 @@ class Marks:
 
     # ---- what was marked ----
     def save(self) -> None:
-        self.out.mkdir(exist_ok=True)
+        self.out.mkdir(parents=True, exist_ok=True)
         atomic.write(self.file, json.dumps(self.data, indent=1))
 
     def entry(self, n: int) -> dict:
@@ -1322,7 +1548,7 @@ class Marks:
     def is_current(self, n: int, s: dict) -> bool:
         """Whether the repair of frame n (`is_repaired`) is of the marks of now: "of" is their key; a record from before it
         was kept: the kept patch says."""
-        done = self.entry(n)["repaired"]
+        done = self.entry(n)["repaired"]  # of some of the marks (a repair piece by piece): "of" is the key of those, not of all
         return done["of"] == self.patch_key(n, s)[1] if "of" in done else self.kept_patch(n, s) is not None
 
     def waits(self, n: int, s: dict | None = None) -> bool:
@@ -1356,7 +1582,10 @@ class Marks:
         e = self.entry(n)
         done = e.get("repaired") if self.is_repaired(n, s) else None
         if done:
-            done = {**done, "current": self.is_current(n, s)}
+            out, of = done.get("objects", []), set(done.get("each", []))
+            done = {**{k: v for k, v in done.items() if k != "each"}, "current": self.is_current(n, s),
+                    **({"which": [i for i, m in enumerate(self.to_repair(n)) if named(m) in of]} if of else {}),  # the marks of now it was made of
+                    "removed": [i for i, m in enumerate(e.get("marks", [])) if m["kind"] == "object" and [m["r"], m["points"], bool(m.get("loop"))] in out]}
         return {"marks": e.get("marks", []), "checked": e.get("checked", []), "review": e.get("review", []), "repaired": done, **note}
 
     # ---- dust from the infrared picture of a 135i scan ----
@@ -1469,6 +1698,8 @@ class Marks:
             out = {"kind": m["kind"], "r": round(min(200.0, max(0.5, r)), 1), "points": [[round(x, 1), round(y, 1)] for x, y in points]}
             if m.get("ir"):
                 out["ir"] = True
+            if m["kind"] == "object" and m.get("loop"):  # a line drawn round it: what lies inside is meant too
+                out["loop"] = True
             return out
 
         marks = [one(m) for m in body["marks"] if m.get("kind") in KINDS and m.get("points")]
@@ -1499,12 +1730,12 @@ class Marks:
         return np.ascontiguousarray(develop.orient(picture, self.scan.mirror, self.geometry(n)["rotation"]))
 
     # ---- the jobs: one at a time, the page polls `job` ----
-    def start(self, what: str, n: int, queue: list | None = None) -> bool:
-        """`queue`: the frames of "All frames", n the first of them."""
+    def start(self, what: str, n: int, queue: list | None = None, box: list | None = None) -> bool:
+        """`queue`: the frames of "All frames", n the first of them. `box`: the piece of the frame that is repaired alone."""
         with self.lock:
             if self.job["running"]:
                 return False
-            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, **ALONE, "queue": queue or [], "stop": False, "stopped": False, "at": time.monotonic()})
+            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, **ALONE, "queue": queue or [], "box": box, "stop": False, "stopped": False, "at": time.monotonic()})
             if what == "repair":
                 self.shared["crops"] = {}  # those of the repair before were for the page to show until that repair was there
         threading.Thread(target=self._run, args=(what, n), daemon=True).start()
@@ -1523,8 +1754,19 @@ class Marks:
         if self.job.get("stop"):
             raise Stopped("the repair was stopped")
 
-    def start_repair(self, n: int) -> bool:
-        return self.start("repair", n)
+    def start_repair(self, n: int, box: list | None = None) -> bool:
+        return self.start("repair", n, box=box)
+
+    def in_piece(self, n: int, box: list) -> set:
+        """The names of the marks a repair of the piece `box` of frame n is made of: those that reach into it, and those the
+        repair the frame has now was made of, so that the pieces repaired before stay so. Empty when nothing is marked in the piece."""
+        marks = self.to_repair(n)
+        here = {named(m) for m in marks if reaches(m, box)}
+        if not here or not self.is_repaired(n):
+            return here
+        done = self.entry(n)["repaired"]
+        before = done["each"] if "each" in done else [named(m) for m in marks] if self.is_current(n, self.settings(n)) else []
+        return here | set(before) & {named(m) for m in marks}
 
     def start_all(self) -> bool | None:
         """Repair of every frame that waits for one, in their order. None when none does, False when a job runs."""
@@ -1538,7 +1780,7 @@ class Marks:
             if self.job["queue"]:
                 self.repair_all(self.job["queue"])
             elif what == "repair":
-                self.repair(n)
+                self.repair(n, self.job["box"])
             else:
                 self.infrared_redo(n)
         except Stopped:  # as it was before; what the model gave so far is in fills-N.npz for the next Repair
@@ -1569,20 +1811,28 @@ class Marks:
         self.job["step"], self.job["at"] = name, time.monotonic()
 
     # ---- the repair ----
-    def patch_key(self, n: int, s: dict) -> tuple[list, str]:
-        """The marks of frame n and the key a patch of them is kept under (patch-N.npz)."""
-        marks = self.to_repair(n)
+    def patch_key(self, n: int, s: dict, only: set | None = None) -> tuple[list, str]:
+        """The marks of frame n and the key a patch of them is kept under (patch-N.npz). `only`: of these marks (`named`)."""
+        marks = [m for m in self.to_repair(n) if only is None or named(m) in only]
         return marks, self.signed(self.scan.frame_key(n, s), marks)
 
     def to_repair(self, n: int) -> list:
-        """The marks of frame n as the repair takes them: the half width, the points, and "ir" of one from the infrared."""
+        """The marks of frame n as the repair takes them: the half width, the points, "ir" of one from the infrared, "object" of a
+        thing to be taken out and "loop" where a line was drawn round it."""
         with self.lock:
-            return [{"r": m["r"], "points": [list(p) for p in m["points"]], **({"ir": True} if m.get("ir") else {})} for m in self.entry(n).get("marks", [])]
+            return [{"r": m["r"], "points": [list(p) for p in m["points"]], **({"ir": True} if m.get("ir") else {}),
+                     **({"object": True, "loop": bool(m.get("loop"))} if m["kind"] == "object" else {})} for m in self.entry(n).get("marks", [])]
+
+    @staticmethod
+    def things(marks: list) -> list:
+        """The objects among `marks` (to_repair), as the record of a repair names those it took out: they stay out of the picture
+        of the page while other marks are made after it (`kept`, "removed")."""
+        return [[m["r"], m["points"], m["loop"]] for m in marks if m.get("object")]
 
     @staticmethod
     def signed(frame: str, marks: list) -> str:
         """The key of the patch of `marks` (to_repair) in a frame developed under the key `frame`."""
-        return hashlib.sha1(json.dumps([REPAIR, frame, [[m["r"], m["points"], INFRARED if m.get("ir") else False] for m in marks]]).encode()).hexdigest()
+        return hashlib.sha1(json.dumps([REPAIR, frame, [[m["r"], m["points"], INFRARED if m.get("ir") else False, *([[OBJECT, m["loop"]]] if m.get("object") else [])] for m in marks]]).encode()).hexdigest()
 
     def kept_patch(self, n: int, s: dict) -> dict | None:
         """The patch kept for frame n as it is now ({"rows", "cols", "words"} as `patch` gives), or None when there is
@@ -1637,7 +1887,7 @@ class Marks:
 
         def keep(stopped: bool = False) -> None:
             try:
-                self.out.mkdir(exist_ok=True)
+                self.out.mkdir(parents=True, exist_ok=True)
                 with atomic.writing(path) as f:
                     np.savez(f, about=np.array(about), **({**old, **used} if stopped else used))
             except OSError:  # no memory then: the next repair asks the fill for every piece
@@ -1645,7 +1895,7 @@ class Marks:
 
         return with_memory, keep
 
-    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None) -> dict | None:
+    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None, only: set | None = None) -> dict | None:
         """What the repair replaces in frame n developed with the settings `s`: {"rows", "cols": the places,
         "words": their 16-bit sRGB values, "marks": how many marks, "idle": how many of the
         infrared ones changed nothing, "made": whether it was made just now, "key": the key it is kept under}; None when
@@ -1653,7 +1903,8 @@ class Marks:
         read back, and neither the model nor `frame` is touched. `frame()` gives the frame developed with `s`, 16 bit,
         sRGB, mirrored and turned; it is called only when the repair has to be made. `progress(done, total)` as in
         repair_picture, and so is `piece`. `step(name)` is told what is begun: "model" (it is loaded), "mending".
-        `waiting()` is called again and again while the repair of another frame runs, and may raise.
+        `waiting()` is called again and again while the repair of another frame runs, and may raise. `only`: a patch of these
+        marks (`named`) and no others, the pieces repaired so far; the export asks for all of them and makes the rest.
         Misfit when the marks are of another cut; NotRepaired when the repair cannot be made."""
         path = self.out / f"patch-{n}.npz"
 
@@ -1662,14 +1913,15 @@ class Marks:
                 with np.load(path) as kept:
                     if str(kept["key"]) == key:
                         rows, cols = kept["rows"], kept["cols"]
-                        return {"rows": rows, "cols": cols, "words": kept["words"], "marks": len(marks), "idle": idle(marks, rows, cols), "made": False, "key": key}
+                        return {"rows": rows, "cols": cols, "words": kept["words"], "marks": len(marks), "idle": idle(marks, rows, cols), "made": False, "key": key,
+                                "objects": self.things(marks), "each": [named(m) for m in marks]}
             except Exception:  # missing, cut short or damaged: made again
                 return None
 
         # A kept patch is given at once: an export of repaired frames does not stand still while another frame is repaired
         # (the file is written whole or not at all, and the preview reads it without the lock too).
         self.fit(n, s)
-        marks, key = self.patch_key(n, s)
+        marks, key = self.patch_key(n, s, only)
         if not marks:
             return None
         if (got := kept_one(marks, key)) is not None:
@@ -1678,7 +1930,7 @@ class Marks:
             waiting and waiting()
         try:
             self.fit(n, s)
-            marks, key = self.patch_key(n, s)
+            marks, key = self.patch_key(n, s, only)
             if not marks:
                 return None
             if (got := kept_one(marks, key)) is not None:  # made meanwhile, by the repair this one waited for
@@ -1706,14 +1958,14 @@ class Marks:
             except Stopped:
                 keep and keep(True)
                 raise
-            keep and keep()
+            keep and keep(only is not None)  # after a piece the fills of the others are kept too
             rows, cols = np.nonzero(mask)
             words = np.round(np.clip(picture[rows, cols], 0, 1) * 65535).astype("<u2")
             del picture
-            self.out.mkdir(exist_ok=True)
+            self.out.mkdir(parents=True, exist_ok=True)
             with atomic.writing(path) as f:
                 np.savez(f, key=np.array(key), rows=rows.astype(np.int32), cols=cols.astype(np.int32), words=words)
-            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "idle": idle(marks, rows, cols), "made": True, "key": key}
+            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "idle": idle(marks, rows, cols), "made": True, "key": key, "objects": self.things(marks), "each": [named(m) for m in marks]}
         finally:
             self.mending.release()
 
@@ -1727,11 +1979,14 @@ class Marks:
         words[p["rows"], p["cols"]] = develop.reburned(p["words"], space)
         return True
 
-    def repair(self, n: int) -> None:
+    def repair(self, n: int, box: list | None = None) -> None:
         """The Repair of the page: the frame as it is developed now with its patch laid in, as repaired-N.tif and
-        repaired-N.jpg.
+        repaired-N.jpg. `box`: of the marks in this piece of the frame, beside those repaired before (`in_piece`).
         `job` says what it is at ("step": developing, model, mending, writing) and how far, piece by piece."""
         s = self.settings(n)
+        only = self.in_piece(n, box) if box else None
+        if box and not only:
+            raise NotRepaired("nothing is marked in this piece")
 
         def step(name):
             self.go_on()
@@ -1763,7 +2018,7 @@ class Marks:
             if n > len(now) or [int(v) for v in now[n - 1]] != [int(v) for v in self.scan.windows[n - 1]]:
                 raise NotRepaired(f"frame {self.label(n)} was cut anew while it was repaired: press Repair again")
 
-        p = self.patch(n, s, lambda: words, progress, piece, step, self.go_on)
+        p = self.patch(n, s, lambda: words, progress, piece, step, self.go_on, only)
         if p is None:
             raise ValueError("nothing is marked in this frame")
         same()
@@ -1776,7 +2031,8 @@ class Marks:
         with self.lock:
             same()
             entry = self.data["frames"].setdefault(str(n), {})
-            entry["repaired"] = {"marks": p["marks"], "idle": p["idle"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"]}
+            entry["repaired"] = {"marks": p["marks"], "idle": p["idle"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"], "each": p["each"],
+                                 **({"objects": p["objects"]} if p["objects"] else {})}
             entry["review"] = [v for v in entry.get("review", []) if v["verdict"] == "good"]  # what was bad is to be looked at again
             self.save()
 
@@ -1926,7 +2182,18 @@ def route(h, method: str, parts: list, scan) -> None:
             return h.json({"error": str(e)}, 409)
         if not m.entry(n).get("marks"):
             return h.json({"error": "nothing is marked in this frame"}, 400)
-        if not m.start("repair", n):
+        box = (h.body() or {}).get("box")  # one piece of the frame
+        if box is not None:
+            try:
+                box = [float(v) for v in box]
+                fits = len(box) == 4 and all(abs(v) < 1e7 for v in box)
+            except (TypeError, ValueError):
+                fits = False
+            if not fits:
+                return h.json({"error": "a piece is [x0, y0, x1, y1]"}, 400)
+            if not m.in_piece(n, box):
+                return h.json({"error": "nothing is marked in this piece"}, 400)
+        if not m.start_repair(n, box):
             return h.json({"error": "a repair or a search is running"}, 409)
         return h.json({"started": n})
     h.json({"error": "not found"}, 404)
