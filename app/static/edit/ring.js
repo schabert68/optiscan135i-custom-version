@@ -7,7 +7,7 @@ const RANGE_LIMIT = 60, RANGE_K = 0.005, CURVE_MAX = 12, CURVE_GAP = 0.01;
 const LUMA = [0.2126, 0.7152, 0.0722];
 const IDENTITY = () => [[0, 0], [1, 1]];
 export const DEFAULTS = {
-  cmy: [0, 0, 0], brightness: 0, contrast: 1.8, saturation: 1.0, rotation: 0, patch: [0.5, 0.5, 0.66], grain: 0, sharpen: 0, microcontrast: 0,
+  cmy: [0, 0, 0], brightness: 0, contrast: 1.8, saturation: 1.0, rotation: 0, patch: [0.5, 0.5, 0.66], grain: 0, sharpen: 0, microcontrast: 0, highlights: 0, shadows: 0,
   ranges: Object.fromEntries(RANGES.map((r) => [r, { cmy: [0, 0, 0], brightness: 0 }])),
   curves: Object.fromEntries(CURVES.map((c) => [c, IDENTITY()])),
 };
@@ -15,7 +15,7 @@ export const DEFAULTS = {
 export const startContrast = (film) => (film === "colour" ? 1.3 : DEFAULTS.contrast);
 let start = DEFAULTS.contrast;
 export const startWith = (film) => { start = startContrast(film); };
-export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100] };
+export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100], highlights: [-100, 100], shadows: [-100, 100] };
 export const PATCH_SIZE = [0.05, 1.5];  // 1.5: a 3:2 frame fits the square in both rotations
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -158,7 +158,8 @@ export function rangeText(r) {
 }
 export const rangesText = (s) => RANGES.filter((r) => rangeText(s.ranges[r]) !== "0").map((r) => `${r} ${rangeText(s.ranges[r])}`).join(" · ");
 export const detailText = (s) => [["sharpen", "sharpness"], ["grain", "grain"], ["microcontrast", "microcontrast"]].filter(([k]) => s[k]).map(([k, n]) => `${n} ${k === "grain" ? sgn(s[k]) : f1(s[k])}`).join(" · ");
-export const fullText = (s) => [`${packText(s)} · brightness ${sgn(s.brightness)} · contrast ×${s.contrast.toFixed(2)} · saturation ${s.saturation.toFixed(2)}`, rangesText(s), detailText(s)].filter(Boolean).join(" · ");
+export const lightsText = (s) => ["highlights", "shadows"].filter((k) => s[k]).map((k) => ` · ${k} ${sgn(s[k])}`).join("");
+export const fullText = (s) => [`${packText(s)} · brightness ${sgn(s.brightness)}${lightsText(s)} · contrast ×${s.contrast.toFixed(2)} · saturation ${s.saturation.toFixed(2)}`, rangesText(s), detailText(s)].filter(Boolean).join(" · ");
 // What a click on the sector changes: the pack in colour mode, brightness and contrast in tone mode;
 // with a range, that range (and the contrast in tone mode).
 export function modeText(s, mode, range = "all") {

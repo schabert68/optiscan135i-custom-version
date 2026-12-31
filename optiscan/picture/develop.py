@@ -19,7 +19,7 @@ import numpy as np
 from optiscan.core import atomic, tiff
 from optiscan.film import frames
 
-from . import chain, colour, detail, negative
+from . import chain, colour, detail, lights, negative
 from .threads import in_order
 
 BLOCK = 256   # rows of the picture written at a time
@@ -388,13 +388,22 @@ def render_region(data: np.ndarray, window, dpi: int, gains, numbers: dict, fram
     across, along = frames.picture_steps(dpi, data.shape[1])
     rows, cols = frame_size(window, dpi, data.shape[1])
     r0, r1, c0, c1 = region or (0, rows, 0, cols)
+    f = numbers["frames"][frame_number - 1]
+    print_, guide = lights.Print(numbers["exposure"], f["black"], f["white"], f["pivot"]), None
+    if chain.lit(settings):
+        guide = getattr(settings, "light", None)
+        if guide is None:  # not from the editor, which has the map of the frame at hand
+            whole = density(negative.window(data, x0, x1, y0, y1, dpi, False, gains), numbers, frame_number)
+            guide = lights.of(lights.small(whole, print_.exposure), print_)
 
     def one(first):
         last = min(r1, first + block)
         lo, hi = max(0, first - MARGIN), min(rows, last + MARGIN)
         picture = negative.window(data, x0 + c0 * along, x0 + c1 * along, y0 + lo * across, y0 + hi * across, dpi, False, gains)
         picture = picture[first - lo : last - lo]  # only the streaks look across the margin: all after them is per pixel
-        v = render_wide(density(picture, numbers, frame_number), numbers, frame_number, settings)
+        d = density(picture, numbers, frame_number)
+        base = lights.base(guide, d, (c0 / cols, first / rows, c1 / cols, last / rows), print_, sensor=True) if guide else None
+        v = chain.render_wide(d, settings, *print_, base=base)
         return first, last, finish(v) if finish else v
 
     yield from in_order(one, range(r0, r1, block))

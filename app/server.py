@@ -414,6 +414,9 @@ class Handler(BaseHTTPRequestHandler):
             d = scan.level(n, qint(query, "level", 0, 0, 3))
             body = np.round(d * 65535).astype("<u2").tobytes()
             return self.send(body, "application/octet-stream", headers={"X-Width": d.shape[1], "X-Height": d.shape[0]})
+        if what == "lights":  # the light map of the frame, for Highlights and Shadows (Scan.light_map): two numbers a pixel
+            m = scan.light_map(n).map
+            return self.send(np.round(np.clip(m, 0, 1) * 65535).astype("<u2").tobytes(), "application/octet-stream", headers={"X-Width": m.shape[1], "X-Height": m.shape[0]})
         if what == "sharpness":
             return self.json(scan.sharpness(n))
         if what == "optisave":  # how large OptiSave would write the frame
@@ -464,7 +467,8 @@ class Handler(BaseHTTPRequestHandler):
             space = query.get("space", "srgb")
             if space not in ("srgb", "p3", "p3proof"):
                 return self.json({"error": "space: srgb, p3 or p3proof"}, 400)
-            rgb = chain.to_bytes(scan.render(n, top * (1 - fy) + bottom * fy, settings, space)).tolist()
+            u, v = (x + 0.5) / d.shape[1], (y + 0.5) / d.shape[0]
+            rgb = chain.to_bytes(scan.render(n, (top * (1 - fy) + bottom * fy)[None, None], settings, space, (u, v, u, v)))[0, 0].tolist()
             return self.json({"x": x + 0.5, "y": y + 0.5, "rgb": rgb})
         return self.json({"error": "not found"}, 404)
 

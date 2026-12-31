@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.2.0
+
+- **Highlights and Shadows in Edit**, from the official program (NordicLab, after 0.3.6). Highlights below 0 brings back a sky or mist that is nearly
+  white; Shadows above 0 opens what lies in the dark. The rest of the picture and the colours stay. They are in the exported files too,
+  can be kept in a look, and work for colour, black and white and slides.
+
 ## OptiScan 135i 1.1.5
 
 Three repairs from the official program (NordicLab, after 0.3.6), fitted to this version. Tried on made-up passes, not on a scanner yet.

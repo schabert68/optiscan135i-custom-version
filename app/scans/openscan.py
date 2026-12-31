@@ -31,7 +31,7 @@ from app.system import jsonfile, memory
 from app.system.desktop import folder_text
 from optiscan.core import atomic, stored
 from optiscan.film import framefind, frames, meter
-from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes
+from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, lights, negative, noise, sharpness, stripes
 from optiscan.plustek import models
 from optiscan.plustek.model8200i import editor8200i
 
@@ -312,6 +312,7 @@ class Scan(Exports):
         self.lock = threading.RLock()  # the settings and who turned a frame; taken again by the turn that writes both
         self.ready, self.error, self.stage, self.done, self.total = False, None, "starting", 0, 0
         self.export_lock = threading.Lock()
+        self.light_maps: dict = {}  # frame: (its small density, its print, its light map)
         self.levels, self.stats, self.windows, self.edits = {}, {}, [], {}
         self.density = Densities(lambda n, preview: develop.density(preview, self.numbers, n))
         self.shown = False  # the film's numbers are known: frames can be shown one by one before `ready` (info)
@@ -397,10 +398,15 @@ class Scan(Exports):
             self.fit_cache.clear()
         return anew
 
-    def look(self, s: dict) -> dict:
+    def look(self, s: dict, n: int | None = None) -> dict:
         """Cleaned settings as the pictures are made with them: for a black and white film without colour, for a
-        positive with contrast and saturation counted from the film's own (chain.slide)."""
-        return chain.mono(s) if self.bw else chain.slide(s) if self.positive else s
+        positive with contrast and saturation counted from the film's own (chain.slide). `n`: the frame, wherever the picture
+        itself is made: Highlights and Shadows get its light map (light_map). Never twice."""
+        s = chain.mono(s) if self.bw else chain.slide(s) if self.positive else s
+        if n is not None and chain.lit(s):
+            s = chain.Clean(s)
+            s.light = self.light_map(n)
+        return s
 
     def _used(self) -> float | None:
         """The exposure the pass was made with, from scan.json (the app writes it); None when unknown."""
@@ -1293,6 +1299,14 @@ class Scan(Exports):
                 self.levels[key] = negative.binned(d, 2**level).astype(np.float32, copy=False)  # level 0 is the density itself
             return self.levels[key]
 
+    def light_map(self, n: int) -> lights.Guide:
+        """How light it is round every place of frame n, for Highlights and Shadows: one map for the page, the small pictures and the export."""
+        full, print_ = self.density[n], lights.Print(self.exposure, *self.stats[n])
+        kept = self.light_maps.get(n)
+        if kept is None or kept[0] is not full or kept[1] != print_:
+            kept = self.light_maps[n] = (full, print_, lights.of(lights.small(full, print_.exposure), print_, bool(self.mirror)))
+        return kept[2]
+
     def density_crop(self, n: int, u0: float, v0: float, u1: float, v1: float):
         """The balanced density at full size of a part of frame n, for the page's close views: (u0, v0) to
         (u1, v1) are shares of the columns and rows of the frame as the page's texture has it (rows turned
@@ -1378,8 +1392,9 @@ class Scan(Exports):
             if self._gains_key[0] is not self.gains:
                 self._gains_key = (self.gains, zlib.crc32(np.ascontiguousarray(self.gains).tobytes()))
             gains = self._gains_key[1]
+        unlit = () if chain.lit(s) else ("highlights", "shadows")  # a frame without them keeps the key it had before there were any, and its kept repair
         what = [develop.code(), n, bool(self.mirror), [int(v) for v in self.windows[n - 1]], self.dpi, self.width, self.numbers,
-                {k: v for k, v in s.items() if k != "patch"}, raw, gains]
+                {k: v for k, v in s.items() if k != "patch" and k not in unlit}, raw, gains]
         return hashlib.sha1(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
     def put_settings(self, n: int, settings: dict) -> dict:
@@ -1411,11 +1426,14 @@ class Scan(Exports):
                 except OSError:
                     pass  # a folder that cannot be written opens all the same
 
-    def render(self, n: int, d: np.ndarray, settings: dict | None = None, space: str = "srgb") -> np.ndarray:
+    def render(self, n: int, d: np.ndarray, settings: dict | None = None, space: str = "srgb", at: tuple = (0.0, 0.0, 1.0, 1.0)) -> np.ndarray:
         """The picture burned for an output: "srgb" (previews, thumbnails), "p3" (Display P3, what a P3 canvas
-        shows), "p3proof" (the sRGB burn re-expressed in P3: what the sRGB file looks like on a P3 canvas)."""
+        shows), "p3proof" (the sRGB burn re-expressed in P3: what the sRGB file looks like on a P3 canvas).
+        `at`: the part of the frame `d` (rows, columns, 3) is of, in shares of its columns and rows."""
         black, white, pivot = self.stats[n]
-        wide = chain.render_wide(d, self.look(self.settings(n) if settings is None else self.cleaned(settings)), self.exposure, black, white, pivot)
+        s = self.look(self.settings(n) if settings is None else self.cleaned(settings))
+        base = lights.base(self.light_map(n), d, at, lights.Print(self.exposure, black, white, pivot)) if chain.lit(s) else None
+        wide = chain.render_wide(d, s, self.exposure, black, white, pivot, base=base)
         return {"srgb": colour.to_srgb, "p3": colour.to_display_p3, "p3proof": colour.srgb_proof_in_p3}[space](wide)
 
     def grain_level(self, n: int, settings: dict) -> dict:
@@ -1427,6 +1445,7 @@ class Scan(Exports):
         with self.grain_lock:
             if key not in self.grain:
                 plain = chain.Clean({**settings, **{k: 0.0 for k in detail.KEYS}})
+                plain.light = getattr(settings, "light", None)
                 rows, cols = develop.frame_size(self.windows[n - 1], self.dpi, self.width)
                 pitch = develop.pitch_dpi(self.dpi, self.width)
                 side = int(detail.GRAIN_CROP * pitch / 3600)
@@ -1462,7 +1481,7 @@ class Scan(Exports):
         No lock is held: crops, the table picture and the thumbnails do not wait for one another, and the last
         crops are kept (the same frame, settings and place: the same bytes). `kind`: latest()."""
         check = self.latest(kind)
-        s = self.look(self.cleaned(settings))
+        s = self.look(self.cleaned(settings), n)
         W, H = self.final_size(n, s["rotation"])
         w, h = max(1, min(w, W)), max(1, min(h, H))
         x0, y0 = min(max(round(cx * W - w / 2), 0), W - w), min(max(round(cy * H - h / 2), 0), H - h)
@@ -1510,7 +1529,7 @@ class Scan(Exports):
         frame and settings), reduced with Lanczos to fit a square of `fit` pixels. `kind`: latest(); a request
         that waited for the render of an older one and is itself no longer the newest renders nothing."""
         check = self.latest(kind)
-        s = self.look(self.cleaned(settings))
+        s = self.look(self.cleaned(settings), n)
         key = (n, json.dumps({k: v for k, v in s.items() if k not in ("patch",)}, sort_keys=True))
         grain = self.grain_level(n, s) if self.needs_grain(s) else None
         with self.detail_lock:  # one whole frame is kept (107 MB): one render at a time

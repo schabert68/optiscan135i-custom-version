@@ -168,7 +168,7 @@ class MarksFile(unittest.TestCase):
         def settings(self, n):
             return {"rotation": 0}
 
-        def look(self, s):
+        def look(self, s, n=None):
             return s
 
         def final_size(self, n, rotation):

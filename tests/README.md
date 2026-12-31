@@ -221,6 +221,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_frames.py` | Frame cutting at several resolutions, and the TIFF writer |
 | `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
+| `test_lights.py` | Highlights and Shadows: what is light is parted, the rest stays; the same map for a part, a block and the page |
 | `test_merge.py` | Merging passes of different exposures |
 | `test_place.py` | Passes put on each other to a fraction of a line and of a pixel, with the tilt |
 | `test_twice.py` | Two scans of the same strip made into one |

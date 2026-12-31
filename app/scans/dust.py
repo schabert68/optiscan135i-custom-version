@@ -1109,7 +1109,7 @@ class Marks:
     # ---- the frame ----
     def settings(self, n: int) -> dict:
         """The settings frame n is developed with now."""
-        return self.scan.look(self.scan.settings(n))
+        return self.scan.look(self.scan.settings(n), n)
 
     def label(self, n: int):
         """The number on the film of frame n: what the page shows."""

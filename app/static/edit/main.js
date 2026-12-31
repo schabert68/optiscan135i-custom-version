@@ -7,12 +7,13 @@ import { createDetail } from "./detail.js";
 import { count, noteOf, paint } from "./histogram.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
-import { clampPatch, clean, CURVES, curveTable, displayed, fullText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, startContrast, startWith, TILE_ROUND, zoomPatch } from "./ring.js";
+import { clampPatch, clean, CURVES, curveTable, displayed, fullText, lightsText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, startContrast, startWith, TILE_ROUND, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
 let canvas = $("gl");  // another one after the system took the graphics from it (revive)
 const STEPS = [2.5, 5, 10, 20];
-const DETAIL = ["sharpen", "grain", "microcontrast"];
+const DETAIL = ["sharpen", "grain", "microcontrast"], TONE = ["brightness", "highlights", "shadows"];
+const LIGHTS_MOST = 75, DARKS_MOST = 60;  // chain.py: what Highlights and Shadows do at 100, in units of the brightness
 const ZOOMS = [0.25, 0.5, 1];  // the scale buttons: screen pixels for a pixel of the full-size frame
 const LAYOUTS = ["large", "tiles", "ring"];  // ring.js geometry()
 const state = { scan: null, frame: 1, settings: {}, mode: "colour", step: STEPS.includes(pref("step")) ? pref("step") : 10, cells: true, layout: LAYOUTS.includes(pref("layout")) ? pref("layout") : "large", view: "whole", range: "all", dprev: "off", preview: "display", hover: -1, lod: -1, plain: false };
@@ -267,7 +268,7 @@ function draw() {
   const [u0, v0] = sourceUv(s.rotation, 0, 0);
   const [ux, vx] = sourceUv(s.rotation, 1 / f.w, 0), [uy, vy] = sourceUv(s.rotation, 0, 1 / f.h);
   renderer.draw({
-    tex: entry.tex, frame: { x: f.x * dpr, y: f.y * dpr, w: f.w * dpr, h: f.h * dpr },
+    tex: entry.tex, light: entry.light, lit: [LIGHTS_MOST * s.highlights / 100, DARKS_MOST * s.shadows / 100], frame: { x: f.x * dpr, y: f.y * dpr, w: f.w * dpr, h: f.h * dpr },
     dx: [(ux - u0) / dpr, (vx - v0) / dpr], dy: [(uy - u0) / dpr, (vy - v0) / dpr],
     sq: [geom.sc[0] * dpr, geom.sc[1] * dpr, geom.hw * dpr, geom.hh * dpr], r0: geom.r0 * dpr, off, gap: geom.gap * dpr, n: geom.n,
     lod: state.lod, px: dpr, rot: s.rotation, cells: geom.cells, tiles: !!geom.tiles, tile: [(geom.tw || 0) / 2 * dpr, (geom.th || 0) / 2 * dpr], fine: fineFor(),
@@ -320,7 +321,7 @@ function resize() {
 // ---------- status line: the correction of the frame, and what a click would do ----------
 function updateStatus() {
   const s = cur();
-  let text = bw ? `black and white · brightness ${Math.round(s.brightness)} · contrast ×${s.contrast.toFixed(2)}` : fullText(s);
+  let text = bw ? `black and white · brightness ${Math.round(s.brightness)}${lightsText(s)} · contrast ×${s.contrast.toFixed(2)}` : fullText(s);
   if (state.cells && !state.plain && state.hover >= 0) {
     const sec = sectors()[state.hover];
     const where = state.range === "all" ? "" : ` in ${state.range}`;
@@ -334,9 +335,10 @@ function updateStatus() {
 function loadFrame(n) {
   let entry = textures.get(n);
   if (entry) { textures.delete(n); textures.set(n, entry); return entry.promise; }
-  entry = { tex: null, whole: null };
-  const level = (l) =>
-    fetch(`/api/frame/${n}/density?level=${l}`).catch(() => { throw new Error(`Frame ${n}: the server did not answer`); }).then(async (r) => {
+  entry = { tex: null, whole: null, light: null };  // light: the light map, for Highlights and Shadows
+  const level = (l) => numbers(`density?level=${l}`);
+  const numbers = (what) =>
+    fetch(`/api/frame/${n}/${what}`).catch(() => { throw new Error(`Frame ${n}: the server did not answer`); }).then(async (r) => {
       if (!r.ok) throw new Error(`Frame ${n}: the server answered ${r.status}`);
       const w = +r.headers.get("X-Width"), h = +r.headers.get("X-Height");
       const u16 = new Uint16Array(await r.arrayBuffer());
@@ -347,8 +349,9 @@ function loadFrame(n) {
   // The two small levels first, a sixteenth of the bytes: the frame is on the screen with them at once (a little soft
   // where it is shown large). `whole`: the two large ones have come too, and the texture of all four has taken the
   // small one's place; the picture is then the same as when the four were waited for.
-  entry.promise = Promise.all([2, 3].map(level)).then((small) => {
+  entry.promise = Promise.all([numbers("lights"), ...[2, 3].map(level)]).then(([light, ...small]) => {
     if (textures.get(n) !== entry && textures.has(n)) return textures.get(n).promise;  // the canvas is a new one since (revive)
+    entry.light = renderer.makeLight(light.w, light.h, light.data);
     entry.tex = renderer.makeTexture(small);
     entry.whole = Promise.all([0, 1].map(level)).then((large) => {
       if (textures.get(n) !== entry) return;  // dropped meanwhile, and its small texture freed there
@@ -360,8 +363,7 @@ function loadFrame(n) {
     entry.whole.catch(() => {  // the small picture must not stay as if it were the frame: tried again next time
       if (textures.get(n) !== entry) return;
       textures.delete(n);
-      renderer.free(entry.tex);
-      entry.tex = null;
+      freed(entry);
     });
     return entry;
   });
@@ -371,9 +373,13 @@ function loadFrame(n) {
     const [old, e] = textures.entries().next().value;
     if (old === state.frame) break;
     textures.delete(old);
-    if (e.tex) renderer.free(e.tex);
+    freed(e);
   }
   return entry.promise;
+}
+
+function freed(entry) {
+  for (const k of ["tex", "light"]) if (entry[k]) { renderer.free(entry[k]); entry[k] = null; }
 }
 
 async function show(n) {
@@ -526,9 +532,9 @@ function updateUi() {
   }
   $("frame-title").textContent = `Frame ${label(state.frame)}`;
   drawLearned();
-  for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
+  for (const k of [...TONE, "contrast", "saturation", ...DETAIL]) {
     $(k).value = s[k];
-    $(k).nextElementSibling.textContent = k === "brightness" ? String(Math.round(s[k])) : DETAIL.includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
+    $(k).nextElementSibling.textContent = [...TONE, ...DETAIL].includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
   }
   document.querySelectorAll("#dprev button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.dprev));
   $("preview").classList.toggle("on", state.preview === "proof");
@@ -551,7 +557,7 @@ const alike = (a, b) => JSON.stringify(clean(a)) === JSON.stringify(clean(b));
 const inPlace = (s) => ({ ...s, patch: cur().patch, rotation: cur().rotation });  // which way up it lies is no correction
 function learnedText(s) {
   const none = clean({}), out = [];
-  for (const [k, name, digits] of [["brightness", "brightness", 0], ["contrast", "contrast", 2], ["saturation", "saturation", 2], ["sharpen", "sharpness", 0], ["grain", "grain", 0], ["microcontrast", "microcontrast", 0]])
+  for (const [k, name, digits] of [["brightness", "brightness", 0], ["highlights", "highlights", 0], ["shadows", "shadows", 0], ["contrast", "contrast", 2], ["saturation", "saturation", 2], ["sharpen", "sharpness", 0], ["grain", "grain", 0], ["microcontrast", "microcontrast", 0]])
     if (s[k] !== none[k] && !(bw && k === "saturation")) out.push(`${name} ${s[k].toFixed(digits).replace("-", "−")}`);
   if (!bw) ["cyan", "magenta", "yellow"].forEach((name, i) => { if (s.cmy[i]) out.push(`${name} ${+s.cmy[i].toFixed(2)}`); });
   for (const r of RANGES) if (s.ranges[r].brightness || (!bw && s.ranges[r].cmy.some(Boolean))) out.push(r);
@@ -634,7 +640,7 @@ let away = false;  // another window of the editor is shown
 function buildControls() {
   document.querySelectorAll("#dprev button").forEach((b) => (b.onclick = () => { state.dprev = b.dataset.v; updateUi(); requestRedraw(); detailView.request(0); }));
   $("preview").onclick = () => { state.preview = state.preview === "proof" ? "display" : "proof"; updateUi(); requestRedraw(); };
-  for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
+  for (const k of [...TONE, "contrast", "saturation", ...DETAIL]) {
     $(k).addEventListener("input", () => { cur()[k] = +$(k).value; changed(); });
     $(k).addEventListener("change", () => $(k).blur());
     // anywhere on the row: the name, the slider, the number; the clicks before it have moved the slider already
@@ -750,7 +756,7 @@ function buildKeys() {
   action("rotate-right", "Rotate right", "BracketRight", click("#rot-right"));
   // a pair of keys for each correction, or a knob of a pad: up and down (docs/keypad.md)
   const nudge = (k, d) => here(() => { if (!state.scan) return; const el = $(k); cur()[k] = Math.min(+el.max, Math.max(+el.min, Math.round((cur()[k] + d) * 100) / 100)); changed(); });
-  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
+  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["highlights", "Highlights", 5, "", ""], ["shadows", "Shadows", 5, "", ""], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
     action(`${k}-more`, `${name}: more`, more, nudge(k, d), { repeat: true });
     action(`${k}-less`, `${name}: less`, less, nudge(k, -d), { repeat: true });
   }
@@ -1032,7 +1038,7 @@ async function openScan(want = 1) {  // want: the frame to show first
     const forget = () => {  // another scan in place of the open one: nothing of the old one may stay
       clearTimeout(saveTimer);  // the server has the new scan open already: an edit still unsent would land on its frames
       dirty.clear();
-      for (const e of textures.values()) if (e.tex) renderer.free(e.tex);
+      for (const e of textures.values()) freed(e);
       textures.clear();
       if (fine.tex) renderer.free(fine.tex);
       Object.assign(fine, { frame: 0, rect: null, tex: null, wanted: "" });

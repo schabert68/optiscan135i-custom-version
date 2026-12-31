@@ -85,6 +85,7 @@ flowchart TD
 | `fill.py` | How much of the converter's range a pass used and whether it clipped. Shown in the editor as Scan quality; also used by `editor8200i.py`. |
 | `honeycomb.py` | The picture of a Frontier SP-500 from the shots of its sensor, and the light for a scan from the preview. Used by `sp500/`. |
 | `infrared.py` | Holds the `infrared.raw` format and turns an infrared pass into a mask of dust and scratches. |
+| `lights.py` | Highlights and Shadows: how light it is round every place of a frame, for printing the light or the dark places for themselves. Used by the editor. |
 | `merge.py` | Joins several passes of the same film, at different exposures, into one. Used by the editor; also runs on its own. |
 | `place.py` | Puts one pass on another to a fraction of a line and of a pixel, with its tilt. Used by `merge.py`. |
 | `twice.py` | Makes two whole scans of the same strip into one, laid on each other by the grain. Used by `app/scanning/scanner.py`. |

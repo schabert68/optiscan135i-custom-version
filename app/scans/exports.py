@@ -272,7 +272,7 @@ class Exports:
                 for i, n in enumerate(numbers, 1):
                     go_on()
                     own = self.settings(n)  # read once: an edit made while the frame is written does not part the picture from its key
-                    s = self.look(own)
+                    s = self.look(own, n)
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     window = self.windows[n - 1]
                     end = kept["frames"].get(n, {})
