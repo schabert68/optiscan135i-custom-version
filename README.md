@@ -5,24 +5,40 @@
 
 # OptiScan 135i
 
-What this version adds, for the Plustek OpticFilm 135i on a Mac:
+**A version of OptiScan made for one scanner: the Plustek OpticFilm 135i, on a Mac.** This is a test version.
+
+What it adds:
 
 - **Whole strip at 3600 to 7200 dpi**, and a size of your own on export (dpi, long side or print size)
 - **Mark dust and Scan twice** for each picture
 - **Slides:** pictures with dark parts are found whole, very dark slides keep their place, the gaps between slides are
   crossed and not scanned, and OptiScan makes a longer pass for the shadows
 - **A crop set on the preview** is used for the scan
-- **Edit and Export:** saved looks, straighten, crop to a shape, photo details, file names, contact sheet
+- **Edit:** Highlights and Shadows, saved looks, and a softer start for colour negatives
+- **Dust:** Remove object for wires and stains, and repair of a single piece
+- **Export:** straighten, crop to a shape, photo details, file names, contact sheet, grey TIFFs for black and white film,
+  and a DNG of the raw scan or of the finished picture
 - **The strip lies across the top** in Scan and Cut
 
 [CHANGELOG.md](CHANGELOG.md) has every version. The installers (`x86_64` for Intel Macs, `arm64` for Apple chips) and
 the user guide are under this fork's **Releases**. They are not signed by Apple.
 
-**What has run on a real scanner:** a whole strip at 4500 dpi, and previews and 3600 dpi scans of four mounted slides, on
-one OpticFilm 135i with an Intel Mac. Scan twice and OptiScan for slides have run there on slide film too; how much
-OptiScan cleans the shadows has not been measured on it yet. The other resolutions and the Apple chip version have only
-been tested with a simulated scanner. Stay beside the scanner the first time, and switch it off if it
-grinds or whines. Use it at your own risk.
+## Tested on a real OpticFilm 135i
+
+The owner of this fork tested it extensively, over many scans, on an OpticFilm 135i with an Intel Mac, to find errors
+and have them put right:
+
+| Film | Loaded as | What was scanned |
+|---|---|---|
+| Colour negatives | strips | previews and 3600 dpi, infrared dust marking, Scan twice; one whole strip at 4500 dpi |
+| Black and white | strips | previews and 3600 dpi |
+| Slides | strips and mounted | previews and 3600 dpi; mounted ones also with Scan twice and OptiScan |
+
+**Not proven yet.** It has run on one 135i only. High-resolution scans other than 4500 dpi and the Apple chip version have
+only been tried with a simulated scanner, and how much OptiScan cleans the shadows of a slide has not been measured.
+Reports from other 135i owners are welcome under **Issues**.
+
+Stay beside the scanner the first time, and switch it off if it grinds or whines. Use it at your own risk.
 
 ---
 

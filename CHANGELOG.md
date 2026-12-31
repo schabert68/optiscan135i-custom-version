@@ -3,6 +3,13 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.3.1
+
+- **Connect names another copy of OptiScan that is open**, NordicLab's own or an older one, and asks you to quit it. Two copies
+  would want the same scanner and write the same settings, and the second one only said "USB error". VueScan, SilverFast and QuickScan Plus were
+  named before.
+- The user guide has a section about calibrating, the missing options, and what was tested on a real OpticFilm 135i.
+
 ## OptiScan 135i 1.3.0
 
 All from NordicLab's OptiScan 135 0.4.0, fitted into this version.

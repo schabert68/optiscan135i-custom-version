@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -215,9 +216,22 @@ def running_programs() -> list:
     return lines
 
 
+def other_optiscan(programs: list, own: str | None = None) -> str:
+    """The application of another OptiScan among `programs` (the official one beside this version, or an older copy), "" for
+    none. Both would want the scanner and write the same settings. macOS only, where `ps` gives whole paths; `own` is the
+    path of this program. When this program is not found in the list, the paths are not to be compared: ""."""
+    own = own or (sys.executable if getattr(sys, "frozen", False) and sys.platform == "darwin" else "")
+    bundle = lambda path: os.path.realpath(path.split("/Contents/MacOS/")[0]) if "/Contents/MacOS/" in path else ""
+    mine = bundle(own).lower()
+    others = [b for b in map(bundle, programs) if "optiscan" in os.path.basename(b).lower()]
+    if not mine or mine not in (b.lower() for b in others):
+        return ""
+    return next((os.path.basename(b).removesuffix(".app") for b in others if b.lower() != mine), "")
+
+
 def scan_app_running(names=tuple(SCAN_APPS)) -> str:
-    """The name of a scanning program that runs (SCAN_APPS), "" when none does; when the system cannot say, a name too
-    (the check fails closed)."""
+    """The name of a scanning program that runs (SCAN_APPS, or another OptiScan), "" when none does; when the system cannot
+    say, a name too (the check fails closed)."""
     try:
         programs = running_programs()
     except (OSError, subprocess.CalledProcessError):
@@ -227,7 +241,8 @@ def scan_app_running(names=tuple(SCAN_APPS)) -> str:
         for key in names:
             if key in low:
                 return SCAN_APPS[key]
-    return ""
+    other = other_optiscan(programs) if len(names) == len(SCAN_APPS) else ""
+    return f"the other OptiScan that is open ({other})" if other else ""
 
 
 def collect(io, brequest: int) -> dict:

@@ -476,6 +476,23 @@ class Connecting(unittest.TestCase):
         with mock.patch.object(cli, "scan_app_running", return_value="VueScan"):  # the command line stops for the same programs as Connect
             self.assertEqual(cli._vendor_app_running(), "VueScan")
 
+    def test_another_optiscan_is_named_and_this_one_is_not(self):
+        exe = "/Contents/MacOS/OptiScan 135"
+        mine, official, old = ("/Applications/OptiScan 135i.app", "/Applications/OptiScan 135.app", "/Users/a/Downloads/OptiScan 135i 1.2.app")
+        for programs, want in (([mine + exe], ""), ([mine + exe, mine + exe, "/sbin/launchd"], ""),  # its own workers have its name
+                               ([mine + exe, official + exe], "OptiScan 135"), ([old + exe, mine + exe], "OptiScan 135i 1.2"),
+                               ([official + exe], ""),  # this one is not in the list: nothing can be told apart
+                               ([mine + exe, "/Applications/Notes.app/Contents/MacOS/Notes"], ""),
+                               ([mine + exe, "/usr/bin/less optiscan.txt"], "")):
+            with self.subTest(programs):
+                self.assertEqual(driver.other_optiscan(programs, mine + exe), want)
+        self.assertEqual(driver.other_optiscan([mine + exe, official + exe]), "")  # from source: no application of its own
+        with mock.patch.object(driver, "running_programs", return_value=[mine + exe, official + exe]), \
+                mock.patch.object(driver.sys, "platform", "darwin"), mock.patch.object(driver.sys, "frozen", True, create=True), \
+                mock.patch.object(driver.sys, "executable", mine + exe):
+            self.assertEqual(driver.scan_app_running(), "the other OptiScan that is open (OptiScan 135)")
+            self.assertFalse(driver.vendor_app_running())
+
     def test_process_names_on_windows(self):
         rows = '"System Idle Process","0","Services","0","8 K"\n"%s","4242","Console","1","51,234 K"\n'
         for output, want in ((rows % "QuickScan Plus.exe", "QuickScan Plus"), (rows % "vuescan.exe", "VueScan"), (rows % "python.exe", ""),
