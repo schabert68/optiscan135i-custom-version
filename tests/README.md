@@ -222,6 +222,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
 | `test_merge.py` | Merging passes of different exposures |
+| `test_place.py` | Passes put on each other to a fraction of a line and of a pixel, with the tilt |
 | `test_twice.py` | Two scans of the same strip made into one |
 | `test_meter.py` | The measurement of a prescan and the plan of exposures |
 | `test_noise.py` | The signal-to-noise figure of a frame |

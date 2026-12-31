@@ -313,6 +313,15 @@ class Served(unittest.TestCase):
         self.j("/api/frame/1/settings", {**scan.settings(1), "brightness": 0, "contrast": 1.8}, method="PUT")  # chosen by hand: kept
         self.assertEqual(scan.settings(1)["contrast"], 1.8)
 
+    def test_a_damaged_correction_does_not_keep_the_scan_shut(self):
+        frames = {"1": {"contrast": "a"}, "2": {"contrast": None, "start": True}, "3": {"brightness": 4}}
+        (self.folder / "edit.json").write_text(json.dumps({"frames": frames}))
+        self.j("/api/open-folder", {"path": str(self.folder)})
+        self.ready()
+        scan = server.Handler.scan
+        self.assertEqual([scan.settings(n)["contrast"] for n in (1, 2)], [1.3, 1.3])
+        self.assertEqual(scan.settings(3)["brightness"], 4)
+
     def test_refusals(self):
         self.assertEqual(self.j("/api/open-folder", {"path": str(self.dir / "nothing")})[0], 400)
         empty = self.dir / "empty"

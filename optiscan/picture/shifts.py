@@ -18,6 +18,7 @@ LINE_PIXELS = 5184
 STRIP = slice(2300, 2700)  # across the holder, inside the window
 SKIP_LINES = 100
 REACH = (200, 4)           # lines, pixels
+GOOD = 0.25                # correlation that counts as a match
 
 
 def load(path: Path, width: int = LINE_PIXELS) -> np.ndarray:

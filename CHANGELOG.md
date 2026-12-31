@@ -3,6 +3,18 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.1.5
+
+Three repairs from the official program (NordicLab, after 0.3.6), fitted to this version. Tried on made-up passes, not on a scanner yet.
+
+- **Scan twice and OptiScan keep the sharpness of one pass.** The passes of a frame are put on each other to a fraction of a line and of a pixel, with
+  their tilt, over the whole width. Before, they were moved by whole pixels across and the tilt was not seen: fine detail was lost, and in shadows
+  the joined frame could be worse than a single pass. For slides too. For scans made from now on. Found and written by sipkewoudstra.
+- **A good pass is no longer dropped** when its first lines came without light. Measured by sipkewoudstra.
+- **An export of more than a minute said "Export failed: Load failed"** while every file was written. The window now waits for the end, and
+  says what really went wrong when something did. Found by sipkewoudstra.
+- One damaged number in the saved corrections no longer keeps a scan from opening.
+
 ## OptiScan 135i 1.1.4
 
 - **Negatives keep their skies and their shadows.** A pale sky is the densest part of a negative, and rows of it were taken for the plastic of the

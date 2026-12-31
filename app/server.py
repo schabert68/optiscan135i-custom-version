@@ -369,7 +369,11 @@ class Handler(BaseHTTPRequestHandler):
             at = exports.at_work(scan)
             if at is None:
                 return self.json({"error": "no scan"}, 503)
-            return self.json(at.export_progress() if method == "GET" else {"stopping": at.stop_export()})  # it ends at its next step
+            if method == "POST":
+                return self.json({"stopping": at.stop_export()})  # it ends at its next step
+            state = at.export_progress()
+            answered = None if state.get("running") else exports.answer(query.get("id"))  # of a request the window gave up
+            return self.json(state if answered is None else {**state, "answer": answered})
         if scan is None:
             return self.json({"error": "no scan"}, 503)
         if parts[1:] == ["scan"] and method == "GET":
@@ -541,7 +545,11 @@ class Handler(BaseHTTPRequestHandler):
                     m["into"] = Path(str(t["folder"])).expanduser()
                     if not m["into"].is_absolute() or not m["into"].is_dir():
                         return self.json({"error": f"The export folder is not there: {t['folder']}. Choose another."}, 400)
-            results = scan.export_many(wanted, many, names)
+            try:
+                results = scan.export_many(wanted, many, names)
+            except Exception as e:  # said to a page whose request was given up as well: a full disk after a minute
+                exports.keep_answer(options.get("id"), {"error": f"{e.strerror}: {e.filename or e}" if isinstance(e, OSError) and e.strerror else str(e) or type(e).__name__})
+                raise
             if results is None:
                 return self.json({"error": "an export is running"}, 409)
             out = {"results": results, "seconds": round(time.time() - started, 1)}
@@ -549,6 +557,7 @@ class Handler(BaseHTTPRequestHandler):
                 out["stopped"] = True
             if scan.export_dust["repaired"] or scan.export_dust["unrepaired"]:
                 out["dust"] = scan.export_dust
+            exports.keep_answer(options.get("id"), out)
             return self.json(out)
         scan.export_note = ""
         files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"],

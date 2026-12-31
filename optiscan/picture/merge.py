@@ -77,6 +77,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import place
 from . import shifts as bt
 from .threads import in_order
 
@@ -350,15 +351,25 @@ def fit_scale(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, c: int) -
     top = pred > np.percentile(pred, 85)
     sag = top & (y < 0.97 * pred)
     clip = FULL
-    if sag.sum() > 0.5 * top.sum():
+    # a level at which a pass clips is the most it reads anywhere. Where the long pass reads far more elsewhere, the
+    # places that fall short are something else, and nothing is to be cut off there: the first lines of a pass of a
+    # 135i after a turn had 1.2 % of the light for 90 lines, over an empty window, the brightest of the short pass.
+    # That was taken for a pass clipping at 310 and fitted on the holder's bar alone, scale 0.005, and a good pass
+    # was dropped (sipkewoudstra, issue 46, 2026-12-28).
+    most = float(np.percentile(y, 99.5))
+
+    def clipped(fallen: np.ndarray) -> bool:  # the blocks that fall short read about the most the pass reads
+        return most < 1.25 * float(np.median(y[fallen]))
+
+    if sag.sum() > 0.5 * top.sum() and clipped(sag):
         clip = float(np.percentile(y[top], 90))
     # a pass that clips only in the thinnest places of the negative (a hundredth of the blocks): the rule above
     # does not see it and the clipped light was averaged in (red of the frame of 2026-12-13 at exposures 2.9, 4.9
     # and 10.8 came out 3 % low at 32000, 8 % at 41000 and 12 % at 47000 against the pass at 2.9 alone)
     peak = pred >= np.sort(pred)[-max(50, pred.size // 100)]
-    if np.median(y[peak]) < 0.97 * np.median(pred[peak]):
+    if np.median(y[peak]) < 0.97 * np.median(pred[peak]) and clipped(peak):
         clip = min(clip, float(np.median(y[peak])))
-    use = y < 0.8 * clip
+    use = (y < 0.8 * clip) & (y > 0.5 * pred - 200)  # and not where the long pass had no light: far from the line, such blocks turn it
     if use.sum() < 200:
         raise MergeError("too few pixels inside the range to fit the scale (%s)" % NAMES[c])
     a, b, sd = robust_line(x[use], y[use])
@@ -646,8 +657,11 @@ def report(entry: dict) -> None:
     for p in entry["passes"]:
         if not p["used"]:
             continue
-        print("  pass %d (exposure %s%s): %d of %d blocks match, lines %.1f..%.1f, %d lines without data"
-              % (p["pass"], p["exposure"], ", backward" if p["backward"] else "", p["blocks_matching"], len(p["blocks"]),
+        matching, of, what = (p["tiles_matching"], p["tiles"], "tiles") if p.get("placed") == "fine" else (p["blocks_matching"], len(p["blocks"]), "blocks")
+        if what == "tiles":
+            what = "tiles in %d of %d rows" % (p["rows"], p["rows_of"])
+        print("  pass %d (exposure %s%s): %d of %d %s match, lines %.1f..%.1f, %d lines without data"
+              % (p["pass"], p["exposure"], ", backward" if p["backward"] else "", matching, of, what,
                  p["shift_lines"][0], p["shift_lines"][1], p["lines_without_data"]))
         for c in range(3):
             f = p["fit"][NAMES[c]]
@@ -684,23 +698,34 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
             other = raw_of(r)
             longer = shadows and r["exposure"] > ref_rec["exposure"]
             ratio = r["exposure"] / ref_rec["exposure"]
-            rows = shift_map(*(shadow_views(ref, other, ratio) if longer else (ref, other)))
-            dy, dx, good = line_shifts(rows, n)
-            otherr, valid = resample(other, dy, dx, n)
+            fine = None
+            try:  # to a fraction both ways, with the tilt (place.py)
+                top = 0.5 * FULL
+                seen = (np.minimum(ref, top / ratio), np.minimum(other, top)) if longer else None  # as shadow_views
+                otherr, valid, fine = place.fine(ref, other, seen)
+            except place.NotPlaced as e:
+                log("merge: frame %s pass %d placed the plain way: %s" % (frame if frame is not None else "-", r["number"], e))
+            if fine is None:
+                rows = shift_map(*(shadow_views(ref, other, ratio) if longer else (ref, other)))
+                dy, dx, good = line_shifts(rows, n)
+                otherr, valid = resample(other, dy, dx, n)
             del other
             fits = [fit_shadows(ref, otherr, valid, c, ratio) if longer else fit_scale(ref, otherr, valid, c) for c in range(3)]
-        except MergeError as e:
+        except (MergeError, np.linalg.LinAlgError) as e:  # the second: no scale to be found, half of the frame is nothing but zeros
             log("merge: frame %s pass %d dropped: %s" % (frame if frame is not None else "-", r["number"], e))
             entry["dropped"].append({"pass": r["number"], "reason": str(e)})
             entry["passes"].append(info)
             continue
         j.add(otherr, valid, fits, r["exposure"], shadows)
         del otherr
-        shifts = [rw[1] for rw in rows if rw[3] >= GOOD]
-        info.update(used=True, blocks_matching=len(good), shift_lines=[float(min(shifts)), float(max(shifts))],
-                    lines_without_data=int((~valid.any(axis=1)).sum()),
-                    fit={NAMES[c]: {"a": fits[c][0], "b": fits[c][1], "spread": fits[c][2], "clip": fits[c][3]} for c in range(3)},
-                    blocks=[{"line": rw[0], "lines": rw[1], "pixels": rw[2], "correlation": rw[3], "used": rw[3] >= GOOD} for rw in rows])
+        info.update(used=True, lines_without_data=int((~valid.any(axis=1)).sum()),
+                    fit={NAMES[c]: {"a": fits[c][0], "b": fits[c][1], "spread": fits[c][2], "clip": fits[c][3]} for c in range(3)})
+        if fine is not None:
+            info.update(placed="fine", **fine)
+        else:
+            shifts = [rw[1] for rw in rows if rw[3] >= GOOD]
+            info.update(blocks_matching=len(good), shift_lines=[float(min(shifts)), float(max(shifts))],
+                        blocks=[{"line": rw[0], "lines": rw[1], "pixels": rw[2], "correlation": rw[3], "used": rw[3] >= GOOD} for rw in rows])
         entry["passes"].append(info)
     used = 1 + sum(1 for p in entry["passes"] if p["used"])
     entry["reference_only"] = used == 1

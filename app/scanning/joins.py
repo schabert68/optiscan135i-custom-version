@@ -242,6 +242,7 @@ def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: d
         merged.astype("<u2").tofile(out / f"part-{frame}.raw")
         noise = entry["stats"].get("noise", {})
         said.append({"joined": 1 + sum(1 for p in entry["passes"] if p["used"]),
+                     "placed": [p.get("placed", "blocks") if p["used"] else "dropped" for p in entry["passes"]],
                      **({"shadows": True} if frame in shadows else {}),
                      "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}})
         for r in mine:

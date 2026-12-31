@@ -86,6 +86,7 @@ flowchart TD
 | `honeycomb.py` | The picture of a Frontier SP-500 from the shots of its sensor, and the light for a scan from the preview. Used by `sp500/`. |
 | `infrared.py` | Holds the `infrared.raw` format and turns an infrared pass into a mask of dust and scratches. |
 | `merge.py` | Joins several passes of the same film, at different exposures, into one. Used by the editor; also runs on its own. |
+| `place.py` | Puts one pass on another to a fraction of a line and of a pixel, with its tilt. Used by `merge.py`. |
 | `twice.py` | Makes two whole scans of the same strip into one, laid on each other by the grain. Used by `app/scanning/scanner.py`. |
 | `negative.py` | Colour negative to positive: film base, density, balance. Used by the editor and `tools/passes/positive.py`. |
 | `noise.py` | Signal to noise of a frame, from the samples of its pass. Used by the editor. |

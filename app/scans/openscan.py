@@ -1349,11 +1349,14 @@ class Scan(Exports):
 
     def settings(self, n: int) -> dict:
         kept = self.edits.get(str(n))
-        if isinstance(kept, dict) and START not in kept and "contrast" in kept:
-            # saved whole before a colour negative had a start of its own: one that was only turned was not corrected
-            if learn.corrections(kept) == learn.none(""):
-                kept = {k: v for k, v in kept.items() if k != "contrast"}
-        return self.cleaned(kept)
+        try:
+            if isinstance(kept, dict) and START not in kept and "contrast" in kept:
+                # saved whole before a colour negative had a start of its own: one that was only turned was not corrected
+                if learn.corrections(kept) == learn.none(""):
+                    kept = {k: v for k, v in kept.items() if k != "contrast"}
+            return self.cleaned(kept)
+        except (ValueError, TypeError, AttributeError, KeyError, IndexError):  # one damaged number: this frame starts afresh, the scan opens
+            return self.cleaned(None)
 
     def cleaned(self, settings: dict | None) -> dict:
         """chain.clean, with the contrast frames of this film start with where none is said."""
