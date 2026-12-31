@@ -3,6 +3,14 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.2.1
+
+- **Edits are always saved.** Choosing 25 %, 50 % or 100 % during the plain look (Space) gave that frame a zoom that is no number, and
+  every later change of the frame was refused. The zoom now leaves the plain look first, and a bad zoom never stops a save.
+- **OptiScan on slides needs far less memory** (about 2 GB at its highest where it was 3.5 GB). The picture is the same.
+- Requests that come from another website are refused even when they do not name it.
+- Invisible characters are taken out of file names.
+
 ## OptiScan 135i 1.2.0
 
 - **Highlights and Shadows in Edit**, from the official program (NordicLab, after 0.3.6). Highlights below 0 brings back a sky or mist that is nearly

@@ -76,6 +76,8 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/", headers={"Host": "example.com"})[0], 403)
         self.assertEqual(self.ask("GET", "/", headers={"Host": "127.0.0.1:1"})[0], 403)
         self.assertEqual(self.ask("GET", "/", headers={"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.ask("GET", "/", headers={"Sec-Fetch-Site": "cross-site"})[0], 403)  # a picture or a link of another site: it names no Origin
+        self.assertEqual(self.ask("GET", "/", headers={"Sec-Fetch-Site": "same-origin"})[0], 200)
 
     def test_body_limit(self):
         for length in (server.BODY_LIMIT + 1, -5):  # the claim is refused before any body is read

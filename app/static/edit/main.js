@@ -895,6 +895,7 @@ function setView(v) {
 }
 // The zoom view at a scale (1: 100 %), round the place of the patch.
 function setScale(scale) {
+  if (state.plain) setPlain(false);  // the plain look has no zoom: its layout gives no scale to count from
   ensureZoom();
   geom = layout();  // the layout may have changed since the last draw
   cur().patch = patchAtScale(geom, cur().patch, fullWidth(), pixelRatio(), scale);
@@ -912,6 +913,7 @@ window.addEventListener("optiscan:view", (e) => {
   if (hidden() || !state.scan || !geom) return;
   if (e.detail === "whole") return setView("whole");
   if (e.detail === "full") return setScale(1);
+  if (state.plain) setPlain(false);
   ensureZoom();
   geom = layout();
   const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[e.detail] || [0, 0], [x, y, size] = cur().patch, k = { in: 0.8, out: 1.25 }[e.detail] || 1;

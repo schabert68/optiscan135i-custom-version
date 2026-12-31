@@ -98,7 +98,7 @@ export function clean(s) {
   o.cmy = normalizeCmy((o.cmy || DEFAULTS.cmy).slice(0, 3).map(Number));
   for (const k in LIMITS) o[k] = clamp(Number(o[k]), ...LIMITS[k]);
   o.rotation = ((Math.round(o.rotation / 90) % 4) + 4) % 4 * 90;
-  const [cx, cy, size] = o.patch.map(Number);
+  const [cx, cy, size] = [0, 1, 2].map((i) => (typeof o.patch?.[i] === "number" && Number.isFinite(o.patch[i]) ? o.patch[i] : DEFAULTS.patch[i]));  // where one looks is no reason to refuse a frame
   o.patch = [clamp(cx, 0, 1), clamp(cy, 0, 1), clamp(size, ...PATCH_SIZE)];
   o.ranges = cleanRanges(o.ranges);
   const curves = o.curves && typeof o.curves === "object" ? o.curves : {};
@@ -342,7 +342,7 @@ export function zoomPatch(g, patch, dw, dh, x, y, factor) {
 // fullWidth: columns of the full-size frame as displayed (turned); dpr: device pixels in a CSS pixel.
 export const scaleOf = (g, size, fullWidth, dpr) => (g.ref * dpr) / (size * fullWidth);
 // The patch that shows the frame at that scale, round the same place (as near as the frame and the limits allow).
-export const patchAtScale = (g, patch, fullWidth, dpr, scale) => clampPatch(g, [patch[0], patch[1], clamp((g.ref * dpr) / (scale * fullWidth), ...PATCH_SIZE)]);
+export const patchAtScale = (g, patch, fullWidth, dpr, scale) => (g.ref && fullWidth ? clampPatch(g, [patch[0], patch[1], clamp((g.ref * dpr) / (scale * fullWidth), ...PATCH_SIZE)]) : patch);
 
 // The part of the displayed frame (u0, v0, u1, v1; 0..1) the zoom view shows in its middle cell, `margin` times
 // wider (room to drag before a new part is needed), cut to the frame.

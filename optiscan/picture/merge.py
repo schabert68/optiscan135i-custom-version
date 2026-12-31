@@ -206,20 +206,20 @@ def shadow_views(short: np.ndarray, long: np.ndarray, ratio: float) -> tuple:
     """The two passes of a slide as shift_map takes them: each cut off at the light at which the longer one is half way
     to its ceiling, so that the bright parts are as flat in the one as in the other, and moved across so that the part
     with the most detail in its shadows lies in the strip shift_map looks at."""
-    half = 0.5 * FULL
+    half, low = np.uint16(0.5 * FULL), np.uint16(0.5 * FULL / ratio)  # 16 bit, as the passes are: a frame in numbers of 64 bit is 660 MB
     margin, wide = bt.REACH[1], bt.STRIP.stop - bt.STRIP.start
     first, last = margin, short.shape[1] - wide - margin
     if last <= first:
-        return np.minimum(short, half / ratio), np.minimum(long, half)
+        return np.minimum(short, low), np.minimum(long, half)
     detail = {}
     for x in np.linspace(first, last, SHADOW_STRIPS).astype(int):
-        part = np.minimum(short[bt.SKIP_LINES :: 1, x : x + wide, 1], half / ratio).astype(np.float64)
+        part = np.minimum(short[bt.SKIP_LINES :: 1, x : x + wide, 1], low).astype(np.float64)
         part = moving(np.diff(part, axis=1))
         # detail is what a pixel shares with the line before it; noise is not
         detail[int(x)] = float((part[1:] * part[:-1]).mean())
     x = max(detail, key=detail.get) - margin
     cut = lambda a, top: np.pad(np.minimum(a[:, x : x + wide + 2 * margin], top), ((0, 0), (bt.STRIP.start - margin, 0), (0, 0)))
-    return cut(short, half / ratio), cut(long, half)
+    return cut(short, low), cut(long, half)
 
 
 def shift_map(short: np.ndarray, long: np.ndarray) -> list:
@@ -587,7 +587,7 @@ def check(j: Joiner, merged: np.ndarray, n_passes: int, size: int = 32) -> dict:
         film = lvl < FULL
         if not film.any():
             continue
-        dark = np.percentile(s, 1)
+        dark = np.percentile(s[::4, ::4], 1)  # one pixel in 16 says it as well, and the whole took a copy of the frame
         cand = film & (lvl > dark + 0.15 * (np.percentile(lvl[film], 90) - dark))
         if not cand.any():
             continue
@@ -616,7 +616,7 @@ def densest(j: Joiner, c: int, size: int = 256) -> tuple | None:
     blocks = lambda z: z[: nb * size, : wb * size].reshape(nb, size, wb, size)
     lvl = blocks(s).mean(axis=(1, 3))
     sd = blocks(s).std(axis=(1, 3))  # a block across an edge of the picture has a large one
-    dark = np.percentile(s, 1)
+    dark = np.percentile(s[::4, ::4], 1)  # one pixel in 16 says it as well, and the whole took a copy of the frame
     # not "the most passes in range": that is the holder's bar
     cand = lvl > dark + 0.15 * (np.percentile(lvl, 90) - dark)
     if cand.any():
@@ -698,10 +698,10 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
             other = raw_of(r)
             longer = shadows and r["exposure"] > ref_rec["exposure"]
             ratio = r["exposure"] / ref_rec["exposure"]
-            fine = None
+            fine = seen = None
             try:  # to a fraction both ways, with the tilt (place.py)
                 top = 0.5 * FULL
-                seen = (np.minimum(ref, top / ratio), np.minimum(other, top)) if longer else None  # as shadow_views
+                seen = (np.minimum(ref, np.uint16(top / ratio)), np.minimum(other, np.uint16(top))) if longer else None  # as shadow_views; 16 bit: as numbers of 64 they took 1.3 GB
                 otherr, valid, fine = place.fine(ref, other, seen)
             except place.NotPlaced as e:
                 log("merge: frame %s pass %d placed the plain way: %s" % (frame if frame is not None else "-", r["number"], e))
@@ -709,7 +709,7 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
                 rows = shift_map(*(shadow_views(ref, other, ratio) if longer else (ref, other)))
                 dy, dx, good = line_shifts(rows, n)
                 otherr, valid = resample(other, dy, dx, n)
-            del other
+            del other, seen
             fits = [fit_shadows(ref, otherr, valid, c, ratio) if longer else fit_scale(ref, otherr, valid, c) for c in range(3)]
         except (MergeError, np.linalg.LinAlgError) as e:  # the second: no scale to be found, half of the frame is nothing but zeros
             log("merge: frame %s pass %d dropped: %s" % (frame if frame is not None else "-", r["number"], e))
@@ -730,6 +730,7 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
     used = 1 + sum(1 for p in entry["passes"] if p["used"])
     entry["reference_only"] = used == 1
     merged = j.result()
+    j.num = None  # 330 MB at 3600 dpi, and nothing after this asks for it
     entry["stats"] = check(j, merged, used)
     return merged, entry, j
 

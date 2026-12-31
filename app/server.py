@@ -1047,7 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
         # Only this machine's own page: a page of another site open in a browser could otherwise post to the scanner.
         host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
         port = self.server.server_address[1]
-        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or (origin and urlparse(origin).netloc != host):
+        if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or (origin and urlparse(origin).netloc != host) or self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
             return self.json({"error": "not from this page"}, 403)
         try:
             self.route(method)

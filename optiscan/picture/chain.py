@@ -95,7 +95,8 @@ def clean(settings: dict | None) -> dict:
     for key, (lo, hi) in LIMITS.items():
         s[key] = float(min(hi, max(lo, float(s[key]))))
     s["rotation"] = int(round(float(s["rotation"]) / 90.0)) % 4 * 90
-    cx, cy, size = (float(v) for v in (list(s["patch"]) + DEFAULTS["patch"])[:3])
+    given = s["patch"] if isinstance(s["patch"], (list, tuple)) else []
+    cx, cy, size = (_num(v, d) for v, d in zip([*given, None, None, None], DEFAULTS["patch"]))  # where one looks is no reason to refuse a frame
     s["patch"] = [min(1.0, max(0.0, cx)), min(1.0, max(0.0, cy)), min(PATCH_SIZE[1], max(PATCH_SIZE[0], size))]
     s["ranges"] = clean_ranges(s["ranges"])
     s["curves"] = {c: clean_curve((s["curves"] or {}).get(c) if isinstance(s["curves"], dict) else None) for c in CURVES}

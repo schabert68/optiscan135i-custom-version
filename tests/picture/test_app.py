@@ -1,6 +1,7 @@
 """The picture maths and the ring of the editor (optiscan/picture/chain.py) on made-up data."""
 
 import unittest
+from pathlib import Path
 
 try:
     import numpy as np
@@ -163,6 +164,21 @@ class RangesAndCurves(unittest.TestCase):
         blue = chain.render(d, chain.clean({"curves": {"blue": [[0, 0], [0.5, 0.5], [1, 0.5]]}}), 10.0, 0.0, 1.0, 0.4)
         self.assertLess(blue[0, 0, 2], plain[0, 0, 2] + 1e-6)
         self.assertEqual(float(blue[0, 0, 0]), float(plain[0, 0, 0]))
+
+
+class WhereOneLooks(unittest.TestCase):
+    """A zoom chosen in the plain look once gave a size that is no number, and every save of that frame was refused from then on (2026-12-31)."""
+
+    def test_a_place_that_is_no_number_does_not_refuse_the_frame(self):
+        for patch in ([0.4, 0.6, None], None, "x", [float("nan")] * 3, []):
+            s = chain.clean({"patch": patch, "brightness": 7})
+            self.assertEqual(s["brightness"], 7)
+            self.assertTrue(all(0 <= v <= 1.5 for v in s["patch"]), s["patch"])
+
+    def test_the_page_leaves_the_plain_look_before_it_zooms(self):
+        main = (Path(__file__).resolve().parents[2] / "app" / "static" / "edit" / "main.js").read_text(encoding="utf-8")
+        body = main[main.index("function setScale(scale) {"):]
+        self.assertLess(body.index("setPlain(false)"), body.index("patchAtScale("))
 
 
 if __name__ == "__main__":

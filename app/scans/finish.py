@@ -182,7 +182,7 @@ def clean_pattern(given) -> str:
 
 def plain(text: str) -> str:
     """`text` as a part of a file name on any disk: no folder, no character a Mac or Windows refuses."""
-    return re.sub(r"\s+", " ", re.sub(r'[/\\:*?"<>|\x00-\x1f\x7f]+', "-", unicodedata.normalize("NFC", text))).strip()
+    return re.sub(r"\s+", " ", re.sub(r'[/\\:*?"<>|\x00-\x1f\x7f]+', "-", re.sub("[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]", "", unicodedata.normalize("NFC", text)))).strip()
 
 
 def file_name(pattern: str, words: dict) -> str:
