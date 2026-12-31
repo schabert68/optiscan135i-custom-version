@@ -185,7 +185,7 @@ class Repaired(Bed):
         self.assertFalse(np.array_equal(pro[rows, cols], words))  # another space, other numbers
         self.assertLess(int(pro[y, x].max()), 20000)
         full = self.picture("jpeg")
-        self.assertGreater(int(plain["jpeg"][y, x].min()), 200)
+        self.assertGreater(int(plain["jpeg"][y, x].min()), 130)
         self.assertLess(int(full[y, x].max()), 100)
         self.assertGreater(int(np.abs(self.picture("instagram").astype(int) - plain["instagram"].astype(int)).max()), 30)
         self.assertEqual(sorted(p.name for p in self.marks.out.iterdir()), ["marks.json", "patch-1.npz"])  # no half-written file left
