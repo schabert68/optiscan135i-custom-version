@@ -24,7 +24,7 @@ from PIL import Image
 
 from app.scanning import joins, scanner
 from app.scanning.joins import CUT_FILE, film_numbers
-from app.scans import learn, orient
+from app.scans import finish, learn, orient
 from app.scans.exports import Exports
 from app.scans.projects import link_inside, linked
 from app.system import jsonfile, memory
@@ -223,7 +223,10 @@ def film_head(pictures, strip: dict | None, positive: bool, each=map) -> dict | 
     The numbers of a negative measured on its own pictures are develop.measure_auto's first half, step for step
     (tests/editor/test_open_speed.py holds the two together)."""
     if positive:
-        return develop.measure([], strip, True, auto=True) if strip else None
+        if not strip:
+            return None
+        pics = [negative.film_only(p) for p in pictures]
+        return develop.measure([], {**strip, "high": develop.slide_white(pics, strip).tolist(), "white": True}, True, auto=True)
     if strip and strip.get("auto"):
         return develop.measure([], strip, False, auto=True)
     pics = negative.with_film(list(each(negative.film_only, pictures)))  # as measure_auto: not of the light where no film is
@@ -787,6 +790,8 @@ class Scan(Exports):
             if meta.get("cache") != CACHE_VERSION or "numbers" not in meta or meta.get("width") != self.width:
                 return None, {}
             if meta["numbers"].get("auto") and not meta["numbers"].get("tones"):  # measured before the frames had tones of their own (develop.toned)
+                return None, {}
+            if meta["numbers"].get("positive") and not meta["numbers"].get("white"):  # measured by the white of its strip alone (develop.slide_white)
                 return None, {}
             if not self.cut and not self.edits and self._found_before(meta):  # (settings stay with their frame numbers: Find again finds those anew)
                 return None, {}
@@ -1604,6 +1609,10 @@ class Scan(Exports):
                 self.touched.add(n)  # the automatic turn at work leaves a frame the person is editing as it lies
             if out["rotation"] != before:
                 self.mark_turns({n: "hand"})
+            if (out["rotation"] >= develop.MIRRORED) != (before >= develop.MIRRORED):  # its straightening and its cut go with the picture
+                done = self.finish()["frames"].get(n, {})
+                if finish.alters(done):
+                    finish.write(self.dir, self.windows, frames={n: {**done, "angle": -done.get("angle", 0), "x": -done.get("x", 0)}})
         return out
 
     def turn_upright(self, undo: bool = False) -> dict:
@@ -1675,7 +1684,7 @@ class Scan(Exports):
         if kept is None:  # the same frame with the same settings is the same picture: every strip of the page asks for it
             d = self.density[n]
             k = max(1, round(d.shape[1] / size))
-            kept = jpeg(np.rot90(self.render(n, negative.binned(d, k)), -s["rotation"] // 90), 85)
+            kept = jpeg(np.ascontiguousarray(develop.turned(self.render(n, negative.binned(d, k)), s["rotation"])), 85)
             if len(self.thumbs) > 200:
                 self.thumbs.clear()
             self.thumbs[key] = kept

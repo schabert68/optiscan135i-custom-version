@@ -465,7 +465,7 @@ class Exports:
         d = self.density[n]
         s = self.look(self.settings(n))
         rgb = chain.to_bytes(self.render(n, negative.binned(d, max(1, -(-max(d.shape[:2]) // size)) if size else 1)))
-        rgb = np.ascontiguousarray(np.rot90(rgb, -s["rotation"] // 90))
+        rgb = np.ascontiguousarray(develop.turned(rgb, s["rotation"]))
         state = None
         marks = dust.marks_of(self)
         if marks.marked(n):

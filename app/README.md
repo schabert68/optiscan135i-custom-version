@@ -54,6 +54,7 @@ A layer imports from itself and from the layers to its right, not from the left.
 | `wholeinfrared.py` | The infrared pass after a 135i's whole scan at 7200, and its picture laid on the scan. Used by `scanner.py`. |
 | `joins.py` | Works on the files after the passes: joins a frame's passes, places frames on the strip, carries cut, settings and dust marks from the scan before. Used here and by `scans/`. |
 | `livepicture.py` | `LivePicture`, the part of `Station` that turns the data of a running pass into the rows and crops the page draws. |
+| `samefilm.py` | Whether two previews show the same strip of film: another one starts a new strip. Used by `scanner.py`. |
 | `later.py` | Brings changes made on the scan on screen into the next scan of the same film, made meanwhile. Used by `scanner.py` and `scans/room.py`. |
 | `ahead.py` | Joins the passes of a frame in a second process while the next frame is read. Off unless switched on in Settings. Used by `scanner.py`. |
 | `simulated.py` | `SimulatedDriver` (a 135) and a class for each other model: the drivers' calls, played from a stored pass. For `--simulate`, `tools/practice/` and the tests. |

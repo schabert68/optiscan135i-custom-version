@@ -412,6 +412,28 @@ class ShadowsTest(unittest.TestCase):
                 bright = light > 25000
                 self.assertTrue((joined[bright] == first[bright]).all())  # the clipped sky is the first pass's own
 
+    def test_a_pass_brought_to_the_level_of_its_exposure_is_joined_too(self):
+        """What a 135i gives: the same film reads the same in every pass, a longer one is only cleaner and full sooner. Its slope is 1
+        and not the ratio of the exposures; taken for that, it was left out ("1.04 for 3.20", an owner's slides, 2027-01-01)."""
+        light, e, times = self.slide(slice(1000, 2600)), 2.5, 3.2
+
+        def level(seed, late, by):
+            g, got = np.random.default_rng(seed), np.roll(light, late, 0)
+            got = got + g.normal(0, 1, got.shape) * np.sqrt(np.maximum(got, 0) * 3 / by) + g.normal(0, 28, got.shape) / by
+            return np.clip(np.rint(np.minimum(got, 64000 / by) + 90), 0, 65535).astype(np.uint16)
+
+        recs = [{"number": k, "raw": level(k, late, by), "exposure": e * by, "backward": False, "window": None} for k, late, by in ((1, 0, 1), (2, 9, times))]
+        joined, entry, _ = merge.join_group(1, recs, log=lambda text: None, shadows=True)
+        self.assertEqual(entry["dropped"], [])
+        self.assertAlmostEqual(entry["passes"][0]["fit"]["green"]["a"], 1, delta=0.03)
+        self.assertGreater(entry["passes"][0]["shadows"]["used"], 0.5)
+        dark = (light < 1500) & (light > 40)
+        once, off = self.error(recs[0]["raw"], light, dark)[0], self.error(joined, light, dark)
+        self.assertLess(off[0], 0.62 * once)
+        self.assertLess(off[1], 2.0)
+        bright = light > 40000
+        self.assertTrue((joined[bright] == recs[0]["raw"][bright]).all())
+
     def test_light_that_spilt_over_is_not_taken_for_picture(self):
         light = self.slide(slice(1000, 2600))
         dark = (light < 1500) & (light > 40)
@@ -427,13 +449,16 @@ class ShadowsTest(unittest.TestCase):
         said = merge.served(np.repeat(light[..., None] if light.ndim == 2 else light, 3 if light.ndim == 2 else 1, axis=2).astype(np.uint16), np.zeros((*light.shape[:2], 3), np.float32), fits)
         self.assertEqual(said["why"], "light")
 
-    def test_a_pass_that_is_not_longer_is_left_out(self):
-        """As the simulated scanner has it: the same light at any exposure. The frame stays the first pass."""
+    def test_a_pass_that_is_not_longer_does_no_harm(self):
+        """As the simulated scanner has it: the same light at any exposure. It is then one more scan of the same: no other tone, no more noise."""
         light = self.slide(slice(2600, 4300))
         recs = [{"number": k, "raw": self.scanned(light, 1, 0), "exposure": e, "backward": False, "window": None} for k, e in ((1, 2.0), (2, 8.0))]
+        recs[1]["raw"] = self.scanned(light, 1, 0, seed=7)
         merged, entry, _ = merge.join_group(1, recs, log=lambda text: None, shadows=True)
-        self.assertTrue(entry["reference_only"])
-        self.assertTrue((merged == recs[0]["raw"]).all())
+        dark = (light < 1500) & (light > 40)
+        once, off = self.error(recs[0]["raw"], light, dark), self.error(merged, light, dark)
+        self.assertLess(off[0], once[0])
+        self.assertLess(off[1], 2.0)
 
 
 if __name__ == "__main__":

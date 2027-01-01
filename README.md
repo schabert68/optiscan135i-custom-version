@@ -14,7 +14,7 @@ What it adds:
 - **Slides:** pictures with dark parts are found whole, very dark slides keep their place, the gaps between slides are
   crossed and not scanned, and OptiScan makes a longer pass for the shadows
 - **A crop set on the preview** is used for the scan
-- **Edit:** Highlights and Shadows, saved looks, and a softer start for colour negatives
+- **Edit:** Mirror for each picture, Highlights and Shadows, saved looks, and a softer start for colour negatives
 - **Dust:** Remove object for wires and stains, and repair of a single piece
 - **Export:** straighten, crop to a shape, photo details, file names, contact sheet, grey TIFFs for black and white film,
   and a DNG of the raw scan or of the finished picture
@@ -32,16 +32,16 @@ and have them put right:
 
 | Film | Loaded as | What was scanned |
 |---|---|---|
-| Colour negatives | strips | previews and 3600 dpi, infrared dust marking, Scan twice; one whole strip at 4500 dpi |
+| Colour negatives | strips | previews and 3600 dpi, infrared dust marking, Scan twice, OptiScan |
 | Black and white | strips | previews and 3600 dpi |
 | Slides | strips and mounted | previews and 3600 dpi, infrared dust marking, Scan twice, OptiScan |
 
-**Not proven yet.** It has run on one 135i only. High-resolution scans other than 4500 dpi and the Apple chip version have
-only been tried with a simulated scanner. Scan twice on slides works differently
-from 1.3.2 on and has not been measured on a real scan yet.
+**Not proven yet.** It has run on one 135i only. Whole strips were scanned at 4000 and 4500 dpi; the other high
+resolutions and the Apple chip version have only been tried with a simulated scanner. OptiScan on bright slides was put right in
+1.3.4 and has not been tried on a real scan since.
 
-**OptiScan on slides, measured on two real pairs of scans:** on a dark slide the noise in the darkest tenth fell by some 40 %,
-on a bright one nothing changed. Use it for dark slides, and Scan twice for bright ones.
+**OptiScan on slides, measured on two real pairs of scans:** on a dark slide the noise in the darkest tenth fell by some 40 %;
+on a bright one nothing changed, by a fault put right in 1.3.4. **Scan twice** of a bright slide: some 20 % less noise in the shadows.
 Reports from other 135i owners are welcome under **Issues**.
 
 Stay beside the scanner the first time, and switch it off if it grinds or whines. Use it at your own risk.

@@ -73,7 +73,7 @@ def measure_slide(pictures, strip: dict | None = None) -> dict:
     frame's own."""
     pics = [negative.film_only(p) for p in pictures]
     if strip:
-        low, high = np.asarray(strip["low"], dtype=np.float64), np.asarray(strip["high"], dtype=np.float64)
+        low, high = np.asarray(strip["low"], dtype=np.float64), slide_white(pics, strip)
     else:
         low, high = negative.levels(pics)
         high = np.full(3, float(np.max(high)))
@@ -82,7 +82,21 @@ def measure_slide(pictures, strip: dict | None = None) -> dict:
         x = slide_light(p, high)
         per_frame.append({"black": 0.0, "white": 1.0, "pivot": negative.middle(negative.finish(x, 0.0, 1.0, 1.0, 1.0))})
     return {"positive": True, "low": np.asarray(low).tolist(), "high": high.tolist(), "balance": [[0.0] * 3, [1.0] * 3],
-            "exposure": 1.0, "frames": per_frame}
+            "exposure": 1.0, "frames": per_frame, "white": True}
+
+
+WHITER = 1.03  # times the white of the strip: less than that over it is the grain of a sharper picture
+
+
+def slide_white(pics, strip: dict) -> np.ndarray:
+    """The white of a slide whose strip is known: the strip's, but never less than what these pictures themselves reach. An owner's
+    white house was developed by the white of a dusk harbour and was blank paper, with all its detail in the scan (2027-01-01).
+    "white" in `strip`: settled already, for a frame measured by itself."""
+    high = np.asarray(strip["high"], dtype=np.float64)
+    if strip.get("white") or not pics:
+        return high
+    own = float(np.max(negative.levels(pics)[1]))
+    return np.full(3, own) if own > WHITER * float(np.max(high)) else high
 
 
 # The grey of a colour negative on this scanner, as negative.STOCKS has it: density above the base of red = a G + b,
@@ -333,8 +347,23 @@ def frame_size(window, dpi: int, width: int) -> tuple[int, int]:
     return (y1 - y0) // across, (x1 - x0) // along
 
 
+MIRRORED = 360  # added to the rotation of a frame that the person mirrored: turned first, then left and right change places
+
+
+def way(mirror: bool, rotation: int) -> tuple[bool, int]:
+    """(mirror, rotation 0 to 270) that puts a frame as the two given do, a rotation of MIRRORED and up among them: left and right changed
+    after a turn by r is the rows turned over before a turn by 180 - r."""
+    return (not mirror, (180 - rotation) % 360) if rotation >= MIRRORED else (bool(mirror), rotation % 360)
+
+
+def turned(a: np.ndarray, rotation: int) -> np.ndarray:
+    """A picture that lies as the pass does (its rows turned over already where they had to be), as the person turned and mirrored it."""
+    return orient(a, False, rotation)
+
+
 def orient(a: np.ndarray, mirror: bool, rotation: int) -> np.ndarray:
-    """As the export puts the frame: rows turned over for a mirrored pass, then turned by the rotation."""
+    """As the export puts the frame: rows turned over for a mirrored pass, then turned by the rotation, and mirrored by the person (MIRRORED)."""
+    mirror, rotation = way(mirror, rotation)
     if mirror:
         a = a[::-1]
     return np.rot90(a, -rotation // 90)
@@ -344,6 +373,7 @@ def oriented(shape, mirror: bool, rotation: int, r: float, c: float) -> tuple[fl
     """The point (row r, column c) of the developed frame of `shape` = (rows, columns) before `orient` -> (x, y) of
     the frame after it. Continuous: pixel i lies from i to i + 1, its centre at i + 0.5."""
     rows, cols = shape
+    mirror, rotation = way(mirror, rotation)
     if mirror:
         r = rows - r
     return ((c, r), (rows - r, c), (cols - c, rows - r), (r, cols - c))[rotation // 90 % 4]
@@ -352,6 +382,7 @@ def oriented(shape, mirror: bool, rotation: int, r: float, c: float) -> tuple[fl
 def unoriented(shape, mirror: bool, rotation: int, x: float, y: float) -> tuple[float, float]:
     """`oriented` backwards: the point (x, y) of the mirrored and turned frame -> (row, column) before `orient`."""
     rows, cols = shape
+    mirror, rotation = way(mirror, rotation)
     r, c = ((y, x), (rows - x, y), (rows - y, cols - x), (x, cols - y))[rotation // 90 % 4]
     return (rows - r if mirror else r), c
 
@@ -532,7 +563,7 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     out = _words(data, window, dpi, gains, numbers, frame_number, settings, block, space, progress)
     if mirror:
         out = out[::-1]
-    out = np.rot90(out, -chain.clean(settings)["rotation"] // 90)
+    out = turned(out, chain.clean(settings)["rotation"])
     if touch:
         touch(out)
     height, width = out.shape[:2]

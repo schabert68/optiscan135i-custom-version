@@ -174,6 +174,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_dustexport.py` | The dust repair in the export; files without marks are unchanged |
 | `test_exportopts.py` | Fit and margin of the Instagram export, the preview and the progress of an export |
 | `test_finish.py` | Straighten, crop, file names, photo details, the contact sheet |
+| `test_samefilm.py` | A preview of other film starts a new strip by itself |
 | `test_faults.py` | A lost USB connection, a full disk or a bug in the middle of work |
 | `test_frames8200i.py` | Frames of an 8200i are added to the film's `pass.raw` one by one |
 | `test_frames_kept.py` | Frames read whole survive a stop; cut windows and dust marks follow when frames are added |

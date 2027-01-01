@@ -17,6 +17,7 @@ const ICONS = {
   check: `<g ${LINE}><path d="M3 8.5L6.5 12 13 4.5"/></g>`,
   close: `<g ${LINE}><path d="M4 4l8 8M12 4l-8 8"/></g>`,
   auto: `<g ${LINE}><path d="M2.5 13.5l7-7"/><path d="M11.5 1.5v2M11.5 6.5v2M8 5h2M13 5h2"/></g>`,
+  mirror: `<g ${LINE}><path d="M8 2v12" stroke-dasharray="2 1.6"/><path d="M6 4.5v7H1.8z"/><path d="M10 4.5v7h4.2z"/></g>`,
   left: `<g ${LINE}><path d="M3 8a5 5 0 1 0 1.6-3.6"/><path d="M3 2.5v3h3"/></g>`,
   right: `<g ${LINE}><path d="M13 8a5 5 0 1 1-1.6-3.6"/><path d="M13 2.5v3h-3"/></g>`,
   reset: `<g ${LINE}><path d="M3 6h6.5a3.5 3.5 0 0 1 0 7H6"/><path d="M5.5 3.5L3 6l2.5 2.5"/></g>`,

@@ -469,6 +469,54 @@ class Slide(unittest.TestCase):
         n = develop.measure([np.full((300, 260, 3), 9000.0)], strip, positive=True)
         self.assertEqual(n["high"], strip["high"])
 
+    def test_a_slide_lighter_than_its_strip_is_not_cut_off_at_the_strips_white(self):
+        """An owner's white house by the white of a dusk harbour: a tenth of it was paper white at any exposure (2027-01-01)."""
+        strip = {k: v for k, v in develop.measure([self.picture() * 0.5], positive=True).items() if k in ("low", "high", "balance", "exposure")}
+        p = self.picture()
+        n = develop.measure([p], strip, positive=True)
+        self.assertEqual(n["high"], develop.measure([p], positive=True)["high"])
+        self.assertLess((develop.slide_light(p, n["high"]) >= 1).mean(), 0.01)
+        almost = develop.measure([self.picture() * 0.51], strip, positive=True)
+        self.assertEqual(almost["high"], strip["high"])  # the grain of a sharper picture changes nothing
+
+    def test_a_frame_measured_by_itself_keeps_the_white_settled_for_all(self):
+        from app.scans import openscan
+        strip = {k: v for k, v in develop.measure([self.picture() * 0.5], positive=True).items() if k in ("low", "high", "balance", "exposure")}
+        pictures = [self.picture(), self.picture() * 0.2]
+        head = openscan.film_head(pictures, strip, True)
+        whole = develop.measure(pictures, strip, positive=True)
+        self.assertEqual(head["high"], whole["high"])
+        for p in pictures:
+            self.assertEqual(develop.measure([p], head, positive=True)["high"], whole["high"])
+
+
+class Mirrored(unittest.TestCase):
+    """The Mirror button: 360 added to the rotation of a frame."""
+
+    def test_left_and_right_change_places_after_the_turn(self):
+        a = np.arange(5 * 7 * 3).reshape(5, 7, 3)
+        for mirror in (False, True):
+            for turn in (0, 90, 180, 270):
+                with self.subTest(mirror=mirror, turn=turn):
+                    self.assertTrue((develop.orient(a, mirror, turn + 360) == develop.orient(a, mirror, turn)[:, ::-1]).all())
+
+    def test_a_point_goes_where_its_pixel_goes_and_back(self):
+        shape = (5, 7)
+        a = np.arange(35).reshape(shape)
+        for mirror in (False, True):
+            for turn in range(0, 720, 90):
+                out = develop.orient(a, mirror, turn)
+                for r, c in ((0, 0), (1, 5), (4, 2)):
+                    x, y = develop.oriented(shape, mirror, turn, r + 0.5, c + 0.5)
+                    self.assertEqual(out[int(y), int(x)], a[r, c], (mirror, turn))
+                    self.assertEqual(develop.unoriented(shape, mirror, turn, x, y), (r + 0.5, c + 0.5))
+
+    def test_settings_keep_it(self):
+        for turn in range(0, 720, 90):
+            self.assertEqual(chain.clean({"rotation": turn})["rotation"], turn)
+        self.assertEqual(chain.clean({"rotation": 720})["rotation"], 0)
+
+
 class NothingInTheWindow(unittest.TestCase):
     def test_a_black_picture_gives_numbers(self):
         """An 8200i's holder between two frames: NaN went out in the page's JSON and no scan opened (2026-12-21)."""

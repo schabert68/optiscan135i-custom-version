@@ -409,6 +409,18 @@ class Changed(Bed):
         y, x = np.argwhere(develop.orient(at, mirror, rotation))[0]
         return x + 0.5, y + 0.5
 
+    def test_mirroring_turns_the_files_and_the_cut_over(self):
+        self.scan.put_settings(1, {"rotation": 90})
+        plain = self.picture("tiff").astype(int)
+        self.scan.put_frame_settings(1, {**self.scan.settings(1), "rotation": 450})
+        self.assertTrue((self.picture("tiff").astype(int) == plain[:, ::-1]).all())
+        from app.scans import finish
+        finish.write(self.scan.dir, self.scan.windows, frames={1: {"angle": 2.5, "shape": "1:1", "x": 0.4}})
+        cut = self.picture("tiff").astype(int)
+        self.scan.put_frame_settings(1, {**self.scan.settings(1), "rotation": 90})
+        self.assertEqual({k: v for k, v in self.scan.finish()["frames"][1].items() if k in ("angle", "x")}, {"angle": -2.5, "x": -0.4})
+        self.assertLess(np.abs(self.picture("tiff").astype(int) - cut[:, ::-1])[8:-8, 8:-8].mean(), 400)  # the same piece of the picture, turned over
+
     def test_a_turn_after_marking_carries_the_marks_over(self):
         x, y = int(SPECK[0]), int(SPECK[1])
         self.marks.put(1, {"marks": [MARK], "checked": [[270, 90, 300, 120]], "review": [{"box": [0, 0, 213, 145], "verdict": "good"}]})
@@ -426,6 +438,12 @@ class Changed(Bed):
             self.assertEqual((entry["review"][0]["box"], entry["review"][0]["verdict"]), (review[rotation], "good"), rotation)
             self.assertEqual(self.scan.export_dust["repaired"], [1])
             self.assertLess(int(got[int(want[1]), int(want[0])].max()), 20000, rotation)  # the speck is gone where it lies now
+        for rotation in (360, 450, 540, 630, 0):  # and mirrored, at every turn
+            self.scan.put_settings(1, {"rotation": rotation})
+            want = self.turned(False, rotation)
+            got = self.picture("tiff")
+            self.assertEqual(self.kept_file()["frames"]["1"]["marks"][0]["points"], [list(want)], rotation)
+            self.assertLess(int(got[int(want[1]), int(want[0])].max()), 20000, rotation)
         self.assertEqual(self.kept_file()["frames"]["1"]["marks"][0]["points"], [list(SPECK)])  # all the way round: exactly back
         self.assertEqual(self.kept_file()["frames"]["1"]["checked"], [[270, 90, 300, 120]])
         self.assertEqual(self.kept_file()["frames"]["1"]["review"][0]["box"], [0, 0, 213, 145])

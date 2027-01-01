@@ -38,9 +38,11 @@ const float CONTRAST = 1.3, RELIT_FLOOR = 0.002;
 const vec2 LIGHTS_AT = vec2(0.45, 0.95), DARKS_AT = vec2(0.0, 0.5);
 
 vec2 src(vec2 uv) {
-  if (u_rot == 90) return vec2(uv.y, 1.0 - uv.x);
-  if (u_rot == 180) return vec2(1.0 - uv.x, 1.0 - uv.y);
-  if (u_rot == 270) return vec2(1.0 - uv.y, uv.x);
+  int rot = u_rot;
+  if (rot >= 360) { rot -= 360; uv.x = 1.0 - uv.x; }
+  if (rot == 90) return vec2(uv.y, 1.0 - uv.x);
+  if (rot == 180) return vec2(1.0 - uv.x, 1.0 - uv.y);
+  if (rot == 270) return vec2(1.0 - uv.y, uv.x);
   return uv;
 }
 // The working chain is the extended-range one of chain.render_wide: channels may go below 0 and above 1,

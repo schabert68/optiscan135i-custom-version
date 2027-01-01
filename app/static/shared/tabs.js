@@ -57,5 +57,5 @@ $("strip-box").addEventListener("dblclick", (e) => { if (now === "cut" && e.targ
 
 // Turning on the cut table: the buttons of the Edit window do the work, for the frame chosen there. Frames are put
 // upright by the server when a scan opens (Settings, Turn frames upright).
-for (const [turn, does] of [["turn-left", "rot-left"], ["turn-right", "rot-right"]]) $(turn).onclick = () => { $(does).click(); window.optiscanSave?.(); };  // saved at once: the large picture is made from what is saved
+for (const [turn, does] of [["turn-left", "rot-left"], ["turn-right", "rot-right"], ["turn-mirror", "mirror"]]) $(turn).onclick = () => { $(does).click(); window.optiscanSave?.(); };  // saved at once: the large picture is made from what is saved
 show(["scan", "cut", "edit", "export"].includes(sessionStorage.getItem(KEPT)) ? sessionStorage.getItem(KEPT) : "scan");

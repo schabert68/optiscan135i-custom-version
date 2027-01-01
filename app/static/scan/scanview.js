@@ -63,6 +63,7 @@ const dpr = () => window.devicePixelRatio || 1;
 // How a frame of the column is turned to stand upright, degrees clockwise. main.js counts from the frame lying along the
 // film, its first line at the left (develop.orient); in the column that line is at the top, three quarters of a turn away.
 const turnOf = (n) => { const t = window.optiscanTurn?.(n); return t === undefined ? 0 : (t + (across ? 0 : 270)) % 360; };
+const mirrorOf = (n) => (window.optiscanTurn?.(n) ?? 0) >= 360;  // left and right change places after the turn (the Mirror button)
 const within = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const shown = () => app.classList.contains("tab-scan") && app.style.display !== "none";
 const wins = () => [...box.querySelectorAll(".win")];
@@ -205,7 +206,7 @@ function measure() {
     goAt = null;
     cx = f.x + f.w / 2; cy = f.y + f.h / 2;
   }
-  for (const f of frames) f.turn = turnOf(f.n);
+  for (const f of frames) { f.turn = turnOf(f.n); f.flip = mirrorOf(f.n); }
   drawUpright();
 }
 
@@ -219,7 +220,7 @@ function pictureOf(f) {
   return { x: f.x + (w - h * k) / 2 / bw, y: f.y + (h - w * k) / 2 / bh, w: (h * k) / bw, h: (w * k) / bh };
 }
 function drawUpright() {
-  const turned = frames.filter((f) => f.turn), k = dpr(), W = Math.round(box.clientWidth * k), H = Math.round(box.clientHeight * k);
+  const turned = frames.filter((f) => f.turn || f.flip), k = dpr(), W = Math.round(box.clientWidth * k), H = Math.round(box.clientHeight * k);
   upright.hidden = !turned.length;
   if (upright.hidden) return;
   if (upright.width !== W || upright.height !== H) { upright.width = W; upright.height = H; }
@@ -232,6 +233,7 @@ function drawUpright() {
     c.fillRect(f.x * W, f.y * H, f.w * W, f.h * H);
     c.save();
     c.translate((p.x + p.w / 2) * W, (p.y + p.h / 2) * H);
+    if (f.flip) c.scale(-1, 1);
     c.rotate((f.turn * Math.PI) / 180);
     const [dw, dh] = quarter ? [h, w] : [w, h];
     c.drawImage(stripImg, f.x * iw, f.y * ih, f.w * iw, f.h * ih, -dw / 2, -dh / 2, dw, dh);
@@ -240,23 +242,24 @@ function drawUpright() {
 }
 // A place inside a frame, as shares of it: from the film to the upright photograph, and back.
 const turnedPlace = (turn, u, v) => (turn === 90 ? [1 - v, u] : turn === 180 ? [1 - u, 1 - v] : turn === 270 ? [v, 1 - u] : [u, v]);
+const seen = (f, [u, v]) => (f.flip ? [1 - u, v] : [u, v]);
 const inside = (q, x, y) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h;
 // The large picture shows a part of one frame only: then the rectangle and the hand go by the upright photograph. A
 // larger part is a stretch of the film, and lies in the column as on the film.
 const close = (f) => rect.width / at.w <= f.w && rect.height / at.h <= f.h;
 // The part of the pass in view (shares of it, x0 to x1 and y0 to y1), as it lies in the column.
 function inColumn(x0, y0, x1, y1) {
-  const f = frames.find((q) => q.turn && close(q) && inside(q, (x0 + x1) / 2, (y0 + y1) / 2));
+  const f = frames.find((q) => (q.turn || q.flip) && close(q) && inside(q, (x0 + x1) / 2, (y0 + y1) / 2));
   if (!f) return [x0, y0, x1, y1];
-  const p = pictureOf(f), of = (x, y) => turnedPlace(f.turn, within((x - f.x) / f.w, 0, 1), within((y - f.y) / f.h, 0, 1));
+  const p = pictureOf(f), of = (x, y) => seen(f, turnedPlace(f.turn, within((x - f.x) / f.w, 0, 1), within((y - f.y) / f.h, 0, 1)));
   const [a, b] = of(x0, y0), [c, d] = of(x1, y1);
   return [p.x + Math.min(a, c) * p.w, p.y + Math.min(b, d) * p.h, p.x + Math.max(a, c) * p.w, p.y + Math.max(b, d) * p.h];
 }
 // The place of the pass under a place of the column.
 function onFilm(x, y) {
-  const f = frames.find((q) => q.turn && close(q) && inside(q, x, y));
+  const f = frames.find((q) => (q.turn || q.flip) && close(q) && inside(q, x, y));
   if (!f) return [x, y];
-  const p = pictureOf(f), [u, v] = turnedPlace((360 - f.turn) % 360, within((x - p.x) / p.w, 0, 1), within((y - p.y) / p.h, 0, 1));
+  const p = pictureOf(f), [u, v] = turnedPlace((360 - f.turn) % 360, ...seen(f, [within((x - p.x) / p.w, 0, 1), within((y - p.y) / p.h, 0, 1)]));
   return [f.x + u * f.w, f.y + v * f.h];
 }
 

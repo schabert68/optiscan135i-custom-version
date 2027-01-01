@@ -172,7 +172,7 @@ function spot(e) {
 function lay() {
   let left = 0, right = 0;
   for (const w of document.querySelectorAll("#strip-box .win")) {
-    const t = window.optiscanTurn?.(+w.dataset.n) ?? 0;
+    const t = (window.optiscanTurn?.(+w.dataset.n) ?? 0) % 360;
     if (t === 0) left += 1; else if (t === 180) right += 1;
   }
   document.documentElement.classList.toggle("strip-far", right > left);

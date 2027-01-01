@@ -348,7 +348,7 @@ html.strip-top.strip-far #app.tab-cut .cut-x { right: auto; left: 3px; bottom: a
 .memory input { width: 180px; }
 .memory output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 /* the server is opening another scan: the frames still on the screen are of the one before, and take no corrections */
-#app.switching :is(#turn-left, #turn-right) { pointer-events: none; opacity: 0.55; }  /* the Cut tab: main.js takes no turn now */
+#app.switching :is(#turn-left, #turn-right, #turn-mirror) { pointer-events: none; opacity: 0.55; }  /* the Cut tab: main.js takes no turn now */
 #app.switching.tab-edit :is(#controls, #editor, #filmstrip) { pointer-events: none; opacity: 0.55; transition: opacity 0.2s 0.15s; }
 #set-look { min-width: 122px; }  /* room for High Contrast */
 .row button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

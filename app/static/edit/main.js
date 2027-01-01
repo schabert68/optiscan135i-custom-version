@@ -7,7 +7,7 @@ import { createDetail } from "./detail.js";
 import { count, noteOf, paint } from "./histogram.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
-import { clampPatch, clean, CURVES, curveTable, displayed, fullText, lightsText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, startContrast, startWith, TILE_ROUND, zoomPatch } from "./ring.js";
+import { mirrorTurn, turnBy, clampPatch, clean, CURVES, curveTable, displayed, fullText, lightsText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, startContrast, startWith, TILE_ROUND, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
 let canvas = $("gl");  // another one after the system took the graphics from it (revive)
@@ -531,6 +531,10 @@ function updateUi() {
     $(id).title = tip[on ? 1 : 0];
     $(id).style.boxShadow = on ? "inset 0 -2px 0 var(--accent)" : "";  // lit while the next click takes the step back
   }
+  for (const id of ["mirror", "turn-mirror"]) {
+    $(id).setAttribute("aria-pressed", String(s.rotation >= 360));
+    $(id).style.boxShadow = s.rotation >= 360 ? "inset 0 -2px 0 var(--accent)" : "";  // lit while this picture is mirrored
+  }
   $("frame-title").textContent = `Frame ${label(state.frame)}`;
   drawLearned();
   for (const k of [...TONE, "contrast", "saturation", ...DETAIL]) {
@@ -679,8 +683,9 @@ function buildControls() {
   $("zoom").insertAdjacentHTML("beforeend", ZOOMS.map((z) => `<button data-z="${z}" data-act="zoom-${z * 100}" title="${z === 1 ? "One pixel of the frame on one pixel of the screen" : `${z * 100} % of the full size`}">${z * 100} %</button>`).join(""));
   document.querySelectorAll("#zoom button").forEach((b) => (b.onclick = () => (b.dataset.z === "fit" ? setView("whole") : setScale(+b.dataset.z))));
   $("cells").onclick = () => { state.cells = !state.cells; state.hover = -1; updateUi(); requestRedraw(); };
-  $("rot-left").onclick = () => { cur().rotation = (cur().rotation + 270) % 360; changed(true); };
-  $("rot-right").onclick = () => { cur().rotation = (cur().rotation + 90) % 360; changed(true); };
+  $("rot-left").onclick = () => { cur().rotation = turnBy(cur().rotation, -90); changed(true); };
+  $("rot-right").onclick = () => { cur().rotation = turnBy(cur().rotation, 90); changed(true); };
+  $("mirror").onclick = () => { const s = cur(); s.rotation = mirrorTurn(s.rotation); s.patch = [1 - s.patch[0], s.patch[1], s.patch[2]]; changed(true); };  // the view stays on the same place of the picture
   $("reset").onclick = () => {
     if (undo?.kind === "reset") undoLast(); else resetTo({});
   };
@@ -755,6 +760,7 @@ function buildKeys() {
   action("range-all", "Range: all", "", here(click('#range button[data-v="all"]')));
   action("rotate-left", "Rotate left", "BracketLeft", click("#rot-left"));
   action("rotate-right", "Rotate right", "BracketRight", click("#rot-right"));
+  action("mirror", "Mirror on or off", "", click("#mirror"));
   // a pair of keys for each correction, or a knob of a pad: up and down (docs/keypad.md)
   const nudge = (k, d) => here(() => { if (!state.scan) return; const el = $(k); cur()[k] = Math.min(+el.max, Math.max(+el.min, Math.round((cur()[k] + d) * 100) / 100)); changed(); });
   for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["highlights", "Highlights", 5, "", ""], ["shadows", "Shadows", 5, "", ""], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {

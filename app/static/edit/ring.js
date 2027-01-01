@@ -16,6 +16,9 @@ export const startContrast = (film) => (film === "colour" ? 1.3 : DEFAULTS.contr
 let start = DEFAULTS.contrast;
 export const startWith = (film) => { start = startContrast(film); };
 export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100], highlights: [-100, 100], shadows: [-100, 100] };
+// The turn after another quarter to the right (by 90) or left (-90) of what is seen: behind a mirror the frame itself turns the other way.
+export const turnBy = (rot, by) => (rot >= 360 ? 360 + (rot - 360 - by + 360) % 360 : (rot + by + 360) % 360);
+export const mirrorTurn = (rot) => (rot + 360) % 720;  // the same turn, left and right changed
 export const PATCH_SIZE = [0.05, 1.5];  // 1.5: a 3:2 frame fits the square in both rotations
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -97,7 +100,7 @@ export function clean(s) {
   const o = { ...DEFAULTS, contrast: start, ...(s || {}) };
   o.cmy = normalizeCmy((o.cmy || DEFAULTS.cmy).slice(0, 3).map(Number));
   for (const k in LIMITS) o[k] = clamp(Number(o[k]), ...LIMITS[k]);
-  o.rotation = ((Math.round(o.rotation / 90) % 4) + 4) % 4 * 90;
+  o.rotation = ((Math.round(o.rotation / 90) % 8) + 8) % 8 * 90;  // 360 and up: turned by that less 360, then mirrored
   const [cx, cy, size] = [0, 1, 2].map((i) => (typeof o.patch?.[i] === "number" && Number.isFinite(o.patch[i]) ? o.patch[i] : DEFAULTS.patch[i]));  // where one looks is no reason to refuse a frame
   o.patch = [clamp(cx, 0, 1), clamp(cy, 0, 1), clamp(size, ...PATCH_SIZE)];
   o.ranges = cleanRanges(o.ranges);
@@ -357,6 +360,7 @@ export const panPatch = (g, patch, dx, dy) => clampPatch(g, [Math.min(1, Math.ma
 
 // Texture coordinates of a displayed position (0..1) in the source picture.
 export function sourceUv(rot, u, v) {
+  if (rot >= 360) return sourceUv(rot - 360, 1 - u, v);
   switch (rot) {
     case 90: return [v, 1 - u];
     case 180: return [1 - u, 1 - v];

@@ -3,6 +3,20 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.3.4
+
+- **Mirror, for each picture**: a button in Edit and in Cut. Left and right change places; click it again to put the picture back. Dust
+  marks, straightening and cropping go with the picture, and the files come out as shown. A raw DNG stays as scanned.
+- **The light parts of a slide are no longer cut off at another film's white.** After an Eject the app took the next holder for the
+  same strip unless New strip was pressed, and developed its slides with the white of the film before. An owner's white house
+  lost a tenth of its pixels to plain white by the numbers of four slides of a harbour at dusk, at any exposure. A scan made so
+  comes right when it is opened again in this version; it need not be scanned again.
+- **Other film in the holder starts a new strip by itself**: the new preview is compared with the one before.
+- **OptiScan works for a slide again when its long pass has more than twice the light.** The app expected that pass to read
+  brighter by as much; a 135i's passes are levelled, so it does not, and the pass was left out as one that "does not follow the first".
+  Worked out on a real slide's data; not tried on a new scan yet.
+- The user guide shows four mounted slides on a real 135i, and says what Scan twice gave when measured there.
+
 ## OptiScan 135i 1.3.3
 
 - **A mounted slide with a dark band across it is one slide.** The band was taken for the holder between two slides: an

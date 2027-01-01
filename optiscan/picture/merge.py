@@ -202,11 +202,30 @@ def moving(f: np.ndarray, r: int = STILL_LINES) -> np.ndarray:
 SHADOW_STRIPS = 11  # places across the holder where shadows to place a slide's longer pass by are looked for
 
 
-def shadow_views(short: np.ndarray, long: np.ndarray, ratio: float) -> tuple:
+def level_scale(short: np.ndarray, long: np.ndarray, ratio: float) -> tuple:
+    """(how many times the longer pass reads what the first does, the level at which the longer one is full), before the two
+    are laid on each other. The samples of a pass are brought to the level of open light at its own exposure (wide.levels), so
+    the same film reads the same in both, and the longer pass is full at a lower number (open light at exposure 8 reads some
+    20000 on a 135i); passes as the sensor gave them differ by `ratio`, that of their exposures. Which of the two it is, is seen in
+    the shadows. Taken for `ratio` always, every longer pass of over twice the exposure was left out (an owner's slides, 2027-01-01:
+    "1.04 for 3.20")."""
+    n, w = (v // 8 * 8 for v in short.shape[:2])
+    small = lambda a: a[:n, :w, 1].reshape(n // 8, 8, w // 8, 8)[:, ::3, :, ::3].mean(axis=(1, 3), dtype=np.float32).ravel()
+    x, y = small(short), small(long)
+    top = float(np.percentile(y, 99.9))
+    x0, y0 = float(np.percentile(x, 1)), float(np.percentile(y, 1))
+    dark = (y < 0.5 * top) & (x > x0 + 100)
+    if dark.sum() < 200:
+        return ratio, FULL
+    a = float(np.median((y[dark] - y0) / (x[dark] - x0)))
+    return (1.0, min(FULL, top)) if a < ratio**0.5 else (ratio, FULL)
+
+
+def shadow_views(short: np.ndarray, long: np.ndarray, ratio: float, full: float = FULL) -> tuple:
     """The two passes of a slide as shift_map takes them: each cut off at the light at which the longer one is half way
     to its ceiling, so that the bright parts are as flat in the one as in the other, and moved across so that the part
     with the most detail in its shadows lies in the strip shift_map looks at."""
-    half, low = np.uint16(0.5 * FULL), np.uint16(0.5 * FULL / ratio)  # 16 bit, as the passes are: a frame in numbers of 64 bit is 660 MB
+    half, low = np.uint16(0.5 * full), np.uint16(0.5 * full / ratio)  # 16 bit, as the passes are: a frame in numbers of 64 bit is 660 MB
     margin, wide = bt.REACH[1], bt.STRIP.stop - bt.STRIP.start
     first, last = margin, short.shape[1] - wide - margin
     if last <= first:
@@ -439,8 +458,8 @@ AGREE = 0.02          # the share of the light they may differ by there (and by 
 def fit_shadows(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, c: int, ratio: float) -> tuple:
     """(a, b, spread, clip) as fit_scale, for a pass whose bright parts, few or most of the picture, are over the
     ceiling: the line goes through the blocks below half of the pass's highest level, and the ceiling is where the
-    blocks, in order of the light they should have, first fall under it. `ratio` of the two exposures: a line far
-    from it is no fit."""
+    blocks, in order of the light they should have, first fall under it. `ratio`: how many times the longer pass should read
+    what the first does (level_scale); a line far from it is no fit."""
     x, y = block_means(short, longr, valid, c)
     if x.size < 200:
         raise MergeError("too few pixels with data to fit the scale (%s)" % NAMES[c])
@@ -721,16 +740,16 @@ def join_group(frame, recs: list, log=print, shadows: bool = False) -> tuple:
         try:
             other = raw_of(r)
             longer = shadows and r["exposure"] > ref_rec["exposure"]
-            ratio = r["exposure"] / ref_rec["exposure"]
+            ratio, full = level_scale(ref, other, r["exposure"] / ref_rec["exposure"]) if longer else (1.0, FULL)
             fine = seen = None
             try:  # to a fraction both ways, with the tilt (place.py)
-                top = 0.5 * FULL
+                top = 0.5 * full
                 seen = (np.minimum(ref, np.uint16(top / ratio)), np.minimum(other, np.uint16(top))) if longer else None  # as shadow_views; 16 bit: as numbers of 64 they took 1.3 GB
                 otherr, valid, fine = place.fine(ref, other, seen)
             except place.NotPlaced as e:
                 log("merge: frame %s pass %d placed the plain way: %s" % (frame if frame is not None else "-", r["number"], e))
             if fine is None:
-                rows = shift_map(*(shadow_views(ref, other, ratio) if longer else (ref, other)))
+                rows = shift_map(*(shadow_views(ref, other, ratio, full) if longer else (ref, other)))
                 dy, dx, good = line_shifts(rows, n)
                 otherr, valid = resample(other, dy, dx, n)
             del other, seen

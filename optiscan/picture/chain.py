@@ -94,7 +94,7 @@ def clean(settings: dict | None) -> dict:
     s["cmy"] = normalize_cmy(s["cmy"][:3] if len(s["cmy"]) >= 3 else DEFAULTS["cmy"])
     for key, (lo, hi) in LIMITS.items():
         s[key] = float(min(hi, max(lo, float(s[key]))))
-    s["rotation"] = int(round(float(s["rotation"]) / 90.0)) % 4 * 90
+    s["rotation"] = int(round(float(s["rotation"]) / 90.0)) % 8 * 90  # 360 and up: turned by that less 360, then mirrored left to right
     given = s["patch"] if isinstance(s["patch"], (list, tuple)) else []
     cx, cy, size = (_num(v, d) for v, d in zip([*given, None, None, None], DEFAULTS["patch"]))  # where one looks is no reason to refuse a frame
     s["patch"] = [min(1.0, max(0.0, cx)), min(1.0, max(0.0, cy)), min(PATCH_SIZE[1], max(PATCH_SIZE[0], size))]

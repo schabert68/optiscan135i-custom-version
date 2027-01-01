@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import usb.core
 
-from app.scanning import later, wholeinfrared
+from app.scanning import later, samefilm, wholeinfrared
 from app.scanning.ahead import Ahead
 from app.scanning.framesjob import PLAN_SCALE, FramesJob, FramesView, put_together
 from app.scanning.joins import (
@@ -2009,6 +2009,19 @@ class Station(LivePicture):
                 self._unopened = {"name": out.name, "frames": [], "preview": dpi == framescan.PREVIEW_DPI}
                 self._message = (" ".join(["Scan done.", *extra]) if not one_way else "Preview done: the holder is home." if back
                                  else "Preview done: the holder waits at the far end for the scan.")
+            if dpi == framescan.PREVIEW_DPI:
+                self._other_film(out)
+
+    def _other_film(self, out: Path) -> None:
+        """After a preview: when it shows other film than the strip scanned so far, that strip is done with, as New strip does. The
+        frames scanned next are a scan of their own and take the numbers of their own preview (samefilm.py)."""
+        with self._lock:
+            root = self._strip_root
+        if not root or root == out.name or samefilm.same(out, self.scans / root):
+            return
+        with self._lock:
+            self._previewed, self._strip_root, self._scanned = {}, None, {}
+        self._logged(f"{out.name} shows other film than {root}: a new strip.")
 
     def _whole_more(self, out: Path, options: ScanOptions, twice: bool, infra: bool) -> tuple:
         """After the whole strip at 7200, which is in `out`: the same scan once more, and a pass by the infrared light; then the two

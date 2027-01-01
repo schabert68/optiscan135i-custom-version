@@ -233,7 +233,7 @@ def join_notes(said: list) -> list:
         elif why == "light":
             notes.append(f"Frame {number}: OptiScan had nothing to clean, this slide has no deep shadows.")
         elif why == "spill":
-            notes.append(f"Frame {number}: OptiScan changed nothing, the bright parts of the slide spilt into its long pass. Scan twice helps such a slide.")
+            notes.append(f"Frame {number}: OptiScan changed nothing, its long pass did not agree with the first one in the dark parts. Scan twice helps every slide.")
     return notes
 
 
@@ -851,7 +851,7 @@ def turned_over(edits: dict, turns: dict) -> dict:
     upright at 0 or 180 is upside down, so the two change places. Not a 0 that nobody has decided on (`turns`): the automatic
     turn looks at that frame when the scan is opened."""
     at = {n: s.get("rotation", 0) for n in {*turns, *(k for k, v in edits.items() if v.get("rotation") == 180)} if isinstance(s := edits.get(n, {}), dict)}
-    return {**edits, **{n: {**edits.get(n, {}), "rotation": 180 - r} for n, r in at.items() if r in (0, 180)}}
+    return {**edits, **{n: {**edits.get(n, {}), "rotation": r - r % 360 + 180 - r % 360} for n, r in at.items() if r % 360 in (0, 180)}}  # a mirrored frame (360 and up) stays mirrored
 
 
 def add_settings(out: Path, frames_: dict) -> None:
