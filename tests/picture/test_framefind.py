@@ -270,7 +270,7 @@ def a_pass(windows, dpi=300):
     return frames.words(data.tobytes())
 
 
-def slides(which=range(4), first=25.0, dark=250, night=(), dusk=(), light=(), unscanned=()):
+def slides(which=range(4), first=25.0, dark=250, night=(), dusk=(), light=(), unscanned=(), bands=None):
     """Samples of a preview of mounted slides, landscapes at dusk: a bright sky on one side, and a foreground hardly
     brighter than the holder with some lighter places in it (an owner's four, 2026-12-29)."""
     rng, mm = np.random.default_rng(5), 300 / 25.4
@@ -288,6 +288,8 @@ def slides(which=range(4), first=25.0, dark=250, night=(), dusk=(), light=(), un
             film = 65 * rng.uniform(0.5, 1.5, (n, 3260))
         if i in dusk:  # a part of it is seen
             film[: n // 3] = 65 * rng.uniform(0.5, 1.5, (n // 3, 3260))
+        for p, q in (bands or {}).get(i, ()):  # mm of it that are black from side to side
+            film[round(p * mm) : round(q * mm)] = 65 * rng.uniform(0.5, 1.5, (round(q * mm) - round(p * mm), 3260))
         if i in light:
             film[:] = 65535
         for c in range(3):
@@ -327,6 +329,23 @@ class Slides(unittest.TestCase):
                         self.assertLess((x1 - x0) * 25.4 / 300, 37.5)
                     self.assertEqual(sum("too dark" in n for n in about["notes"]), len(night) + len(dusk))
 
+    def test_a_dark_band_across_a_slide_does_not_make_it_two(self):
+        """An owner's fourth slide, upright: the sky, a black quay from side to side, the water, and a dark end. It was counted as
+        frames 4 and 5, and the picture shown was both (2027-01-01)."""
+        harbour = ((20.6, 22.7), (30.9, 34.7))
+        for bands in ({3: harbour}, {0: harbour}, {1: harbour, 2: ((10, 14), (22, 26))}, {3: ((9, 25),)}, {3: ((15, 34.7),)}, {3: ((0, 12),)},
+                      dict.fromkeys(range(4), harbour)):
+            samples = slides(bands=bands)
+            for holder in ("slides", "auto"):
+                for negative in (False, True):
+                    windows, about = framefind.frame_windows(samples, 300, holder=holder, negative=negative)
+                    with self.subTest(bands=bands, holder=holder, negative=negative):
+                        self.assertEqual((len(windows), about["holder"]), (4, framefind.SLIDES))
+                        for i, (x0, x1, _, _) in enumerate(windows):
+                            self.assertLessEqual(x0 * 25.4 / 300, 25 + 63 * i + 0.4)
+                            self.assertGreaterEqual(x1 * 25.4 / 300, 25 + 63 * i + (30.9 if len(bands) == 4 else 34.7) - 0.4)
+                            self.assertLess((x1 - x0) * 25.4 / 300, 38)
+
     def test_a_place_without_a_slide_or_not_scanned_is_no_slide(self):
         for how in ({"light": (2,)}, {"unscanned": (3,)}, {"light": (1, 3)}):
             left = set(range(4)) - set(*how.values())
@@ -340,6 +359,66 @@ class Slides(unittest.TestCase):
         for starts in ((25, 101, 177), (30, 82, 134, 186)):
             m = a_map([(a, a + 35, BASE * 0.6) for a in starts], holes=None)
             self.assertEqual(len(framefind.find(m, negative=False).frames), len(starts))
+
+
+class Instead(unittest.TestCase):
+    """The choice beside Frames is kept for the next film; the tab says which holder is in."""
+
+    def strip(self, windows=range(6), bands=()):
+        data = np.frombuffer(a_pass(windows), dtype="<u2").reshape(-1, frames.WIDTH, 3).copy()
+        mm = 300 / 25.4
+        data[: round(5 * mm)] = 65535
+        data[: round(14 * mm), :420] = 65535
+        for i in range(4):  # the four holes of its tab
+            data[round(7 * mm) : round(12 * mm), 1250 + 900 * i : 1700 + 900 * i] = 65535
+        for i in bands:  # a picture black from side to side for 3 mm
+            a = round(frames.WINDOWS[i][0] * 300 / frames.DPI + frames.late(300) + 15 * mm)
+            data[a : a + round(3 * mm)] = 60
+        return frames.words(data.tobytes())
+
+    def test_a_strip_with_slides_still_chosen_is_a_strip(self):
+        """An owner's strip of six slides after mounted ones: seven frames, one of them in two pieces (2027-01-01)."""
+        for bands in ((), (5,), (0, 3, 5)):
+            samples = self.strip(bands=bands)
+            want = frames.find_windows(samples, 300)
+            self.assertEqual(framefind.frame_windows(samples, 300, holder="auto", negative=False)[0], want)  # and by itself
+            for negative in (False, True):
+                with self.subTest(bands=bands, negative=negative):
+                    windows, about = framefind.frame_windows(samples, 300, holder="slides", negative=negative)
+                    self.assertEqual((len(windows), about["holder"], about["instead"]), (6, framefind.STRIP, "slides"))
+                    self.assertEqual(windows, want)
+                    self.assertEqual(framefind.describe(about, 6), "Strip holder (Frames is set to Slides) · 6 frames")
+
+    def test_a_strip_that_ends_in_a_window_keeps_its_end_and_the_others_are_whole(self):
+        data = np.frombuffer(self.strip(bands=(1, 3)), dtype="<u2").reshape(-1, frames.WIDTH, 3).copy()
+        a, b = (round(v * 300 / frames.DPI + frames.late(300)) for v in frames.WINDOWS[5])
+        data[a + 200 : b, frames.ACROSS[0] : frames.ACROSS[1]] = 65535  # the film is 17 mm into its last window
+        thread = round(frames.WINDOWS[0][0] * 300 / frames.DPI + 200)
+        data[thread : thread + 3, frames.ACROSS[0] : frames.ACROSS[1]] = 65535  # and one white from side to side for a few lines
+        windows, _ = framefind.frame_windows(frames.words(data.tobytes()), 300, holder="slides", negative=False)
+        want = frames.find_windows(self.strip(), 300)
+        self.assertEqual(len(windows), 6)
+        for got, w in zip(windows[:5], want):
+            self.assertLessEqual(max(abs(got[0] - w[0]), abs(got[1] - w[1])), 3)
+        self.assertAlmostEqual(windows[5][1], a + 200, delta=4)
+
+    def test_half_frames_of_slide_film_stay_two_to_a_window(self):
+        data = np.frombuffer(self.strip(), dtype="<u2").reshape(-1, frames.WIDTH, 3).copy()
+        for w in frames.WINDOWS:
+            a = round((w[0] + w[1]) / 2 * 300 / frames.DPI + frames.late(300))
+            data[a - 8 : a + 8] = 60
+        windows, _ = framefind.frame_windows(frames.words(data.tobytes()), 300, negative=False)
+        self.assertEqual(len(windows), 12)
+
+    def test_mounted_slides_with_strip_still_chosen_are_slides(self):
+        windows, about = framefind.frame_windows(slides(), 300, holder="strip", negative=False)
+        self.assertEqual((len(windows), about["holder"], about["instead"]), (4, framefind.SLIDES, "strip"))
+
+    def test_the_choice_holds_where_the_tab_says_nothing_or_the_same(self):
+        for samples, holder in ((slides(), "slides"), (self.strip(), "strip"), (a_pass(range(6)), "slides"), (a_pass(range(6)), "strip")):
+            _, about = framefind.frame_windows(samples, 300, holder=holder)
+            self.assertNotIn("instead", about)
+            self.assertEqual(about["chosen"], holder)
 
 
 class APass(unittest.TestCase):

@@ -3,6 +3,18 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## OptiScan 135i 1.3.3
+
+- **A mounted slide with a dark band across it is one slide.** The band was taken for the holder between two slides: an
+  owner's upright picture of a harbour at dusk was counted as frames 4 and 5, and its dark end was left out. Cut › Find again
+  puts an earlier preview right.
+- **The holder is known by its tab, whatever Frames is set to.** With Slides still chosen from mounted slides, a strip of six was
+  taken for a slide holder with seven frames. The app now goes by the holes in the tab and says so; the other way round too.
+- **A dark band across a picture in the strip holder** does not part it either: its window is taken whole, in a preview and in a
+  whole strip at high resolution (an owner's at 4000 dpi was cut in pieces). Older scans are looked at anew when they are opened, unless
+  they were edited or cut by hand: then Cut › Find again.
+- The user guide says what OptiScan gave on a dark slide scanned on a real 135i: some 40 % less noise in its darkest tenth.
+
 ## OptiScan 135i 1.3.2
 
 - **Scan twice of a slide repeats its main pass**, the one that serves the whole picture. With OptiScan on it repeated the long

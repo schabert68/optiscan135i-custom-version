@@ -37,8 +37,11 @@ and have them put right:
 | Slides | strips and mounted | previews and 3600 dpi, infrared dust marking, Scan twice, OptiScan |
 
 **Not proven yet.** It has run on one 135i only. High-resolution scans other than 4500 dpi and the Apple chip version have
-only been tried with a simulated scanner. OptiScan changed nothing on the one slide where it was measured, a bright one: for
-slides use Scan twice, which works differently from 1.3.2 on and has not been measured on a real scan yet.
+only been tried with a simulated scanner. Scan twice on slides works differently
+from 1.3.2 on and has not been measured on a real scan yet.
+
+**OptiScan on slides, measured on two real pairs of scans:** on a dark slide the noise in the darkest tenth fell by some 40 %,
+on a bright one nothing changed. Use it for dark slides, and Scan twice for bright ones.
 Reports from other 135i owners are welcome under **Issues**.
 
 Stay beside the scanner the first time, and switch it off if it grinds or whines. Use it at your own risk.

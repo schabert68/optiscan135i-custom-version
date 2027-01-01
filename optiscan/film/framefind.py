@@ -34,7 +34,7 @@ only when its picture is written, so nothing differs here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -72,6 +72,7 @@ FRAME = 36.0         # mm, a frame of a strip; an opening longer than FRAME * LO
 LONG = 1.5
 SLIDE_PITCH, SLIDE_PLACES = 63.1, 4  # mm from slide to slide in the slide holder, and how many it takes (measured on an owner's scan, 2026-12-29)
 SLIDE_LENGTH = 36.0  # mm: what is scanned of a slide that is not seen (a mount shows 34 to 35)
+SLIDE_MORE = 2.0     # mm: and a slide seen longer than that by this is still one
 SLIDE_SHORT = (25.5, 33.5)  # mm: a slide this long has dark ends that were not seen
 SLIDE_NEAR, SLIDE_PART = 1.5, 14.0  # mm its middle may lie from its place: a slide seen whole, and one of which a part is seen
 STRIP_PITCH = 38.0   # mm from frame to frame of a strip; mounts lie wider
@@ -370,13 +371,30 @@ def _one_picture(openings: list, empty, mm: float) -> list:
     return out
 
 
+def _one_slide(result: Finding, mm: float) -> None:
+    """One picture to a mount: pieces that lie within the length of one slide are that slide, with a dark band across it. Two
+    mounts are SLIDE_PITCH apart, which leaves 27 mm of holder between their pictures. (An owner's upright slide of a harbour
+    at dusk, its quay black from side to side, was counted as two, 2027-01-01.)"""
+    out = []
+    for f in result.frames:
+        p = out[-1] if out else None
+        if p and f.last - p.first <= (SLIDE_LENGTH + SLIDE_MORE) * mm:
+            out[-1] = replace(p, last=f.last, end=f.end, confidence=min(p.confidence, f.confidence))
+        else:
+            out.append(f)
+    if len(out) < len(result.frames):
+        result.notes.append("a dark band across a slide is part of it")
+        result.gaps = [g for g in result.gaps if not any(f.first < g[0] and g[1] < f.last for f in out)]
+        result.frames = out
+
+
 def _dark_slides(m, result: Finding, mm: float, chosen: bool) -> None:
     """The slides too dark to be seen, or seen in part, of the slide holder: its four places lie SLIDE_PITCH apart, so one that is seen
     gives the others. A place without a slide is open light, and one no pass went over has no samples: neither is a
     slide. Nothing is added where what was seen does not lie as slides do."""
     frames_seen = result.frames
     full = SLIDE_LENGTH * mm
-    whole = [f for f in frames_seen if f.last - f.first <= full + 2 * mm]
+    whole = [f for f in frames_seen if f.last - f.first <= full + SLIDE_MORE * mm]
     if not whole or len(whole) < len(frames_seen) or not (chosen or result.holes == SLIDE_HOLES or len(whole) > 1):
         return
     pitch, near = SLIDE_PITCH * mm, SLIDE_NEAR * mm
@@ -561,7 +579,7 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
             result.notes.append("the tab is the strip holder's: a panorama holder, or a strip holder with its bars cut")
     elif result.holes == SLIDE_HOLES:
         result.holder, result.holder_confidence = SLIDES, 0.7
-    elif pitch is not None and pitch > STRIP_PITCH + 4:
+    elif pitch is not None and pitch > STRIP_PITCH + 4 and result.holes != STRIP_HOLES:
         result.holder, result.holder_confidence = SLIDES, 0.4
         result.notes.append(f"openings {pitch:.1f} mm apart, wider than a strip's {STRIP_PITCH:.0f}")
     else:
@@ -569,6 +587,7 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
         result.holder = STRIP
         result.holder_confidence = (0.9 if result.holes == STRIP_HOLES else 0.6) if fits else 0.3
     if slides or result.holder == SLIDES:
+        _one_slide(result, mm)
         _dark_slides(m, result, mm, slides)
     return result
 
@@ -592,6 +611,35 @@ def film_map(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, across_d
 
 def _whole(samples, dpi: int, width: int) -> bool:
     return frames.line_count(samples, width) >= session.pass_lines(dpi) - 2 and dpi in session.PASS_DPIS
+
+
+def _whole_windows(found: Finding, known: list, dpi: int) -> None:
+    """In the strip holder, known by its tab, a picture ends where its window `known` does: pieces that end elsewhere at
+    something dark are a picture with a dark band across it, or a dark end. Half frames are not: two to a window, in most of the windows that are parted."""
+    mm = dpi / 25.4
+    near, half = GRID_NEAR * mm, FORMATS[0]
+    def ends(i: int) -> bool:
+        """The film is cut at clear film in window `i`, or ends there: more than a thread of open light lies in it."""
+        w = known[i]
+        return any("gap" in (f.start, f.end) or "data" in (f.start, f.end) for f in inside[i]) or sum(max(0, min(w[1], q) - max(w[0], p)) for p, q in found.light) >= 2 * mm
+
+    inside = {i: [f for f in found.frames if w[0] - near <= f.first and f.last <= w[1] + near] for i, w in enumerate(known)}
+    if sum(len(v) for v in inside.values()) != len(found.frames):
+        return
+    parted = [v for v in inside.values() if len(v) > 1]
+    halves = [v for v in parted if len(v) == 2 and all(abs((f.last - f.first) / mm - half) <= NEAR for f in v)]
+    if parted and len(halves) > 0.5 * len(parted):
+        return
+    out = []
+    for i, w in enumerate(known):
+        for f in inside[i]:
+            if ends(i) or len(inside[i]) == 1 and abs(w[0] - f.first) <= near and abs(w[1] - f.last) <= near:
+                out.append(f)  # whole, or the film itself ends in this window
+            else:
+                out.append(Frame(*w, "grid", "grid", 0.5))
+                found.notes.append(f"window {i + 1} is dark in part: taken whole")
+                break
+    found.frames = out
 
 
 def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negative: bool = True,
@@ -659,6 +707,8 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
         found.fallback, found.holder, found.holder_confidence = True, STRIP if known else UNKNOWN, 0.0
         found.notes.append("the windows of the strip holder at their known places")
         return found
+    if grid and found.holder == STRIP and found.holes == STRIP_HOLES and known:
+        _whole_windows(found, known, dpi)
     if grid and found.holder == STRIP and known:
         near = GRID_NEAR * dpi / 25.4
         taken = set()
@@ -687,7 +737,7 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
 # The editor's use: which windows a pass is cut into and the plan scans, with frames.find_windows where this finds
 # nothing. The person may name the holder (editor.json "holder"): "strip" keeps the fixed windows of the strip holder
 # (the cut before 2026-12-18), "panorama" and "slides" take the frames as found, without the strip holder's grid.
-FINDER = 2  # of the frames found in an open channel; 2 = by the breaks and the lengths they leave (2026-12-26)
+FINDER = 3  # of the frames found; 2 = by the breaks and the lengths they leave (2026-12-26), 3 = the holder by its tab, dark bands part nothing (2027-01-01)
 CHOICES = ("auto", "strip", "panorama", "slides")
 NAMES = {STRIP: "Strip holder", OPEN: "Open holder", SLIDES: "Slide holder", UNKNOWN: "Holder not recognised"}
 CHOSEN_NAMES = {"strip": "Strip holder", "panorama": "Panorama holder", "slides": "Slide holder"}
@@ -701,6 +751,8 @@ def describe(about: dict, count: int) -> str:
     if about.get("fallback"):
         return f"Holder not recognised · {plural(count, 'window')}"
     name = CHOSEN_NAMES.get(about.get("chosen")) or NAMES.get(about.get("holder"), NAMES[UNKNOWN])
+    if about.get("instead"):
+        name += f" (Frames is set to {about['instead'].capitalize()})"
     return f"{name} · {plural(count - without, 'frame')}" + (f", {without} empty" if without else "")
 
 
@@ -756,6 +808,20 @@ def frame_windows(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, hol
         return windows, {"holder": STRIP if windows else UNKNOWN, "chosen": holder, "fallback": fallback, "grid": True, "holes": None,
                          "confidence": 0.0, "notes": notes, "frames": [{"start": what, "end": what, "confidence": 0.3} for _ in windows]}
 
+    # The choice stays when the holder is changed: the holes of the tab say which of the two it is. (Mounted slides, then a
+    # strip with Slides still chosen: six frames were counted as seven and cut short, 2027-01-01.)
+    other = {"slides": STRIP_HOLES, "strip": SLIDE_HOLES}.get(holder)
+    if other and ours:
+        try:
+            m, kl, kp, _ = film_map(samples, dpi, width)
+            seen_as = find(m, dpi / kl, frames.DPI * (width // frames.WIDTH) / kp, negative)
+            if seen_as.holes == other and seen_as.frames:
+                windows, about = frame_windows(samples, dpi, width, "auto", negative)
+                if about["holder"] == (STRIP if other == STRIP_HOLES else SLIDES) and not about["fallback"]:
+                    about["notes"].append(f"the tab is not that of the holder chosen ({holder})")
+                    return windows, {**about, "instead": holder}
+        except Exception:  # noqa: S110  (the finder's own trouble is said below)
+            pass
     if holder == "strip":
         return grid(known(), "holder", False, ["the strip holder, as chosen: its windows at their known places"])
     try:
