@@ -19,6 +19,8 @@ What it adds:
 - **Export:** straighten, crop to a shape, photo details, file names, contact sheet, grey TIFFs for black and white film,
   and a DNG of the raw scan or of the finished picture
 - **The strip lies across the top** in Scan and Cut
+- **A warning** when the film looks like another kind than the one chosen
+- **The A5 user guide** under Help, and word of new versions of this app
 
 [CHANGELOG.md](CHANGELOG.md) has every version. The installers (`x86_64` for Intel Macs, `arm64` for Apple chips) and
 the user guide are under this fork's **Releases**. They are not signed by Apple.
@@ -32,10 +34,11 @@ and have them put right:
 |---|---|---|
 | Colour negatives | strips | previews and 3600 dpi, infrared dust marking, Scan twice; one whole strip at 4500 dpi |
 | Black and white | strips | previews and 3600 dpi |
-| Slides | strips and mounted | previews and 3600 dpi; mounted ones also with Scan twice and OptiScan |
+| Slides | strips and mounted | previews and 3600 dpi, infrared dust marking, Scan twice, OptiScan |
 
 **Not proven yet.** It has run on one 135i only. High-resolution scans other than 4500 dpi and the Apple chip version have
-only been tried with a simulated scanner, and how much OptiScan cleans the shadows of a slide has not been measured.
+only been tried with a simulated scanner. OptiScan changed nothing on the one slide where it was measured, a bright one: for
+slides use Scan twice, which works differently from 1.3.2 on and has not been measured on a real scan yet.
 Reports from other 135i owners are welcome under **Issues**.
 
 Stay beside the scanner the first time, and switch it off if it grinds or whines. Use it at your own risk.
